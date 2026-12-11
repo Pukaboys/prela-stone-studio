@@ -8,12 +8,11 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "jeo-downloads-test-"));
 
 const signup = await import("@/app/api/auth/signup/route");
 const release = await import("@/app/api/admin/release/route");
-const twoStep = await import("@/app/api/admin/2fa/route");
 const download = await import("@/app/api/download/route");
 const appVersion = await import("@/app/api/app-version/route");
 const accounts = await import("@/lib/accounts");
 const { CHUNK_BYTES } = await import("@/lib/downloads");
-const { setUpTwoStep } = await import("./admin-helper");
+const { adminSignIn, openAdmin } = await import("./admin-helper");
 
 let n = 1;
 const BASE = "https://studio.example/api/";
@@ -41,13 +40,13 @@ const action = (json: unknown, cookie = boss) => release.POST(req("admin/release
 
 describe("publishing installers", () => {
   it("only the owner with two-step login can upload", async () => {
-    customer = cookieOf(await signup.POST(req("auth/signup", { json: { email: "client@example.com", password: "client-pass-2026" } })));
-    boss = cookieOf(await signup.POST(req("auth/signup", { json: { email: "boss@example.com", password: "boss-pass-2026" } })));
+    customer = cookieOf(await signup.POST(req("auth/signup", { json: { acceptTerms: true, email: "client@example.com", password: "client-pass-2026" } })));
+    await signup.POST(req("auth/signup", { json: { acceptTerms: true, email: "boss@example.com", password: "boss-pass-2026" } }));
     process.env.ADMIN_ACCOUNT_ID = (await accounts.findByEmail("boss@example.com"))!.id;
     const id = crypto.randomUUID();
-    expect((await piece(id, 0, customer)).status).toBe(403);
-    expect((await piece(id, 0)).status).toBe(428); // two-step login first
-    await setUpTwoStep((json) => twoStep.POST(req("admin/2fa", { json, cookie: boss })));
+    expect((await piece(id, 0, customer)).status).toBe(401);
+    expect((await piece(id, 0, await adminSignIn("boss@example.com", "boss-pass-2026"))).status).toBe(428); // two-step login first
+    boss = (await openAdmin("boss@example.com", "boss-pass-2026")).cookie;
     expect((await piece(id, 0, boss, "https://evil.example")).status).toBe(400); // other site
     expect((await piece(id, 0, boss, null)).status).toBe(400); // no origin
   });
@@ -69,7 +68,7 @@ describe("publishing installers", () => {
     const pub = await action({ action: "publish", version: "1.0.1", notes: "Settings window", files: { windows: file } });
     expect(pub.status).toBe(200);
     const v = (await (await appVersion.GET()).json()) as { version: string; notes: string; downloads: Record<string, number | null> };
-    expect(v).toMatchObject({ version: "1.0.1", notes: "Settings window", downloads: { windows: installer.length, "mac-arm": null, "mac-intel": null } });
+    expect(v).toMatchObject({ version: "1.0.1", notes: "Settings window", downloads: { windows: installer.length, "mac-arm": null, "mac-intel": null, "mac-legacy": null } });
   });
 });
 

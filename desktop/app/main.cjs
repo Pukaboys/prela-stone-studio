@@ -206,6 +206,168 @@ function createWindow() {
   mainWindow.on("closed", () => (mainWindow = null));
 }
 
+// ---------------------------------------------------------------- language
+// The menu and the app's own messages follow the language chosen in the
+// studio (lib/i18n.ts keeps it in the "jeo-lang" cookie), else the
+// computer's language. English is the key, as on the website.
+const TEXTS = {
+  sq: {
+    File: "Skedari", "Open Data Folder": "Hap dosjen e të dhënave", Exit: "Dil", Close: "Mbyll",
+    Edit: "Ndrysho", Undo: "Zhbëj", Redo: "Ribëj", Cut: "Prit", Copy: "Kopjo", Paste: "Ngjit", Delete: "Fshi", "Select All": "Përzgjidh të gjitha",
+    View: "Pamja", Reload: "Ringarko", "Full Screen": "Ekran i plotë", "Actual Size": "Madhësia reale", "Zoom In": "Zmadho", "Zoom Out": "Zvogëlo",
+    Window: "Dritarja", Minimize: "Minimizo", Help: "Ndihmë",
+    "Check for Updates…": "Kontrollo për përditësime…", "My Account (website)": "Llogaria ime (faqja)", "Version {v}": "Versioni {v}",
+    Download: "Shkarko", Later: "Më vonë",
+    "Jeo Stone Studio {v} is available": "Jeo Stone Studio {v} është gati",
+    "You have version {v}. Your account page opens in the browser; download and install it over this version — your projects stay.":
+      "Keni versionin {v}. Faqja e llogarisë hapet në shfletues; shkarkojeni dhe instalojeni mbi këtë version — projektet tuaja mbeten.",
+    "You have the latest version.": "Keni versionin më të ri.", "Version {v}.": "Versioni {v}.",
+    "Could not check for updates.": "Përditësimet nuk u kontrolluan dot.",
+    "Jeo Stone Studio could not start": "Jeo Stone Studio nuk u nis dot",
+  },
+  it: {
+    File: "File", "Open Data Folder": "Apri cartella dati", Exit: "Esci", Close: "Chiudi",
+    Edit: "Modifica", Undo: "Annulla", Redo: "Ripeti", Cut: "Taglia", Copy: "Copia", Paste: "Incolla", Delete: "Elimina", "Select All": "Seleziona tutto",
+    View: "Visualizza", Reload: "Ricarica", "Full Screen": "Schermo intero", "Actual Size": "Dimensioni reali", "Zoom In": "Ingrandisci", "Zoom Out": "Riduci",
+    Window: "Finestra", Minimize: "Riduci a icona", Help: "Aiuto",
+    "Check for Updates…": "Cerca aggiornamenti…", "My Account (website)": "Il mio account (sito web)", "Version {v}": "Versione {v}",
+    Download: "Scarica", Later: "Più tardi",
+    "Jeo Stone Studio {v} is available": "È disponibile Jeo Stone Studio {v}",
+    "You have version {v}. Your account page opens in the browser; download and install it over this version — your projects stay.":
+      "Hai la versione {v}. La pagina del tuo account si apre nel browser: scarica la nuova versione e installala sopra questa — i tuoi progetti restano.",
+    "You have the latest version.": "Hai l'ultima versione.", "Version {v}.": "Versione {v}.",
+    "Could not check for updates.": "Impossibile cercare aggiornamenti.",
+    "Jeo Stone Studio could not start": "Impossibile avviare Jeo Stone Studio",
+  },
+  de: {
+    File: "Datei", "Open Data Folder": "Datenordner öffnen", Exit: "Beenden", Close: "Schließen",
+    Edit: "Bearbeiten", Undo: "Rückgängig", Redo: "Wiederholen", Cut: "Ausschneiden", Copy: "Kopieren", Paste: "Einfügen", Delete: "Löschen", "Select All": "Alles auswählen",
+    View: "Ansicht", Reload: "Neu laden", "Full Screen": "Vollbild", "Actual Size": "Originalgröße", "Zoom In": "Vergrößern", "Zoom Out": "Verkleinern",
+    Window: "Fenster", Minimize: "Minimieren", Help: "Hilfe",
+    "Check for Updates…": "Nach Updates suchen…", "My Account (website)": "Mein Konto (Website)", "Version {v}": "Version {v}",
+    Download: "Herunterladen", Later: "Später",
+    "Jeo Stone Studio {v} is available": "Jeo Stone Studio {v} ist verfügbar",
+    "You have version {v}. Your account page opens in the browser; download and install it over this version — your projects stay.":
+      "Sie haben Version {v}. Ihre Kontoseite öffnet sich im Browser; laden Sie die neue Version herunter und installieren Sie sie über diese – Ihre Projekte bleiben erhalten.",
+    "You have the latest version.": "Sie haben die neueste Version.", "Version {v}.": "Version {v}.",
+    "Could not check for updates.": "Die Suche nach Updates ist fehlgeschlagen.",
+    "Jeo Stone Studio could not start": "Jeo Stone Studio konnte nicht gestartet werden",
+  },
+  es: {
+    File: "Archivo", "Open Data Folder": "Abrir carpeta de datos", Exit: "Salir", Close: "Cerrar",
+    Edit: "Editar", Undo: "Deshacer", Redo: "Rehacer", Cut: "Cortar", Copy: "Copiar", Paste: "Pegar", Delete: "Eliminar", "Select All": "Seleccionar todo",
+    View: "Ver", Reload: "Recargar", "Full Screen": "Pantalla completa", "Actual Size": "Tamaño real", "Zoom In": "Acercar", "Zoom Out": "Alejar",
+    Window: "Ventana", Minimize: "Minimizar", Help: "Ayuda",
+    "Check for Updates…": "Buscar actualizaciones…", "My Account (website)": "Mi cuenta (sitio web)", "Version {v}": "Versión {v}",
+    Download: "Descargar", Later: "Más tarde",
+    "Jeo Stone Studio {v} is available": "Jeo Stone Studio {v} está disponible",
+    "You have version {v}. Your account page opens in the browser; download and install it over this version — your projects stay.":
+      "Tienes la versión {v}. La página de tu cuenta se abre en el navegador; descarga la nueva versión e instálala sobre esta — tus proyectos se conservan.",
+    "You have the latest version.": "Tienes la última versión.", "Version {v}.": "Versión {v}.",
+    "Could not check for updates.": "No se pudieron buscar actualizaciones.",
+    "Jeo Stone Studio could not start": "Jeo Stone Studio no pudo iniciarse",
+  },
+  fr: {
+    File: "Fichier", "Open Data Folder": "Ouvrir le dossier des données", Exit: "Quitter", Close: "Fermer",
+    Edit: "Édition", Undo: "Annuler", Redo: "Rétablir", Cut: "Couper", Copy: "Copier", Paste: "Coller", Delete: "Supprimer", "Select All": "Tout sélectionner",
+    View: "Affichage", Reload: "Recharger", "Full Screen": "Plein écran", "Actual Size": "Taille réelle", "Zoom In": "Zoom avant", "Zoom Out": "Zoom arrière",
+    Window: "Fenêtre", Minimize: "Réduire", Help: "Aide",
+    "Check for Updates…": "Rechercher des mises à jour…", "My Account (website)": "Mon compte (site web)", "Version {v}": "Version {v}",
+    Download: "Télécharger", Later: "Plus tard",
+    "Jeo Stone Studio {v} is available": "Jeo Stone Studio {v} est disponible",
+    "You have version {v}. Your account page opens in the browser; download and install it over this version — your projects stay.":
+      "Vous avez la version {v}. La page de votre compte s'ouvre dans le navigateur ; téléchargez la nouvelle version et installez-la par-dessus celle-ci — vos projets sont conservés.",
+    "You have the latest version.": "Vous avez la dernière version.", "Version {v}.": "Version {v}.",
+    "Could not check for updates.": "Impossible de rechercher des mises à jour.",
+    "Jeo Stone Studio could not start": "Jeo Stone Studio n'a pas pu démarrer",
+  },
+  pt: {
+    File: "Ficheiro", "Open Data Folder": "Abrir pasta de dados", Exit: "Sair", Close: "Fechar",
+    Edit: "Editar", Undo: "Anular", Redo: "Refazer", Cut: "Cortar", Copy: "Copiar", Paste: "Colar", Delete: "Eliminar", "Select All": "Selecionar tudo",
+    View: "Ver", Reload: "Recarregar", "Full Screen": "Ecrã inteiro", "Actual Size": "Tamanho real", "Zoom In": "Ampliar", "Zoom Out": "Reduzir",
+    Window: "Janela", Minimize: "Minimizar", Help: "Ajuda",
+    "Check for Updates…": "Procurar atualizações…", "My Account (website)": "A minha conta (site)", "Version {v}": "Versão {v}",
+    Download: "Descarregar", Later: "Mais tarde",
+    "Jeo Stone Studio {v} is available": "O Jeo Stone Studio {v} está disponível",
+    "You have version {v}. Your account page opens in the browser; download and install it over this version — your projects stay.":
+      "Tem a versão {v}. A página da sua conta abre no navegador; descarregue a nova versão e instale-a por cima desta — os seus projetos mantêm-se.",
+    "You have the latest version.": "Tem a versão mais recente.", "Version {v}.": "Versão {v}.",
+    "Could not check for updates.": "Não foi possível procurar atualizações.",
+    "Jeo Stone Studio could not start": "Não foi possível iniciar o Jeo Stone Studio",
+  },
+  el: {
+    File: "Αρχείο", "Open Data Folder": "Άνοιγμα φακέλου δεδομένων", Exit: "Έξοδος", Close: "Κλείσιμο",
+    Edit: "Επεξεργασία", Undo: "Αναίρεση", Redo: "Επανάληψη", Cut: "Αποκοπή", Copy: "Αντιγραφή", Paste: "Επικόλληση", Delete: "Διαγραφή", "Select All": "Επιλογή όλων",
+    View: "Προβολή", Reload: "Επαναφόρτωση", "Full Screen": "Πλήρης οθόνη", "Actual Size": "Πραγματικό μέγεθος", "Zoom In": "Μεγέθυνση", "Zoom Out": "Σμίκρυνση",
+    Window: "Παράθυρο", Minimize: "Ελαχιστοποίηση", Help: "Βοήθεια",
+    "Check for Updates…": "Έλεγχος για ενημερώσεις…", "My Account (website)": "Ο λογαριασμός μου (ιστότοπος)", "Version {v}": "Έκδοση {v}",
+    Download: "Λήψη", Later: "Αργότερα",
+    "Jeo Stone Studio {v} is available": "Το Jeo Stone Studio {v} είναι διαθέσιμο",
+    "You have version {v}. Your account page opens in the browser; download and install it over this version — your projects stay.":
+      "Έχετε την έκδοση {v}. Η σελίδα του λογαριασμού σας ανοίγει στον περιηγητή· κατεβάστε τη νέα έκδοση και εγκαταστήστε την πάνω από αυτήν — τα έργα σας διατηρούνται.",
+    "You have the latest version.": "Έχετε την πιο πρόσφατη έκδοση.", "Version {v}.": "Έκδοση {v}.",
+    "Could not check for updates.": "Δεν ήταν δυνατός ο έλεγχος για ενημερώσεις.",
+    "Jeo Stone Studio could not start": "Δεν ήταν δυνατή η εκκίνηση του Jeo Stone Studio",
+  },
+  tr: {
+    File: "Dosya", "Open Data Folder": "Veri klasörünü aç", Exit: "Çıkış", Close: "Kapat",
+    Edit: "Düzen", Undo: "Geri al", Redo: "Yinele", Cut: "Kes", Copy: "Kopyala", Paste: "Yapıştır", Delete: "Sil", "Select All": "Tümünü seç",
+    View: "Görünüm", Reload: "Yeniden yükle", "Full Screen": "Tam ekran", "Actual Size": "Gerçek boyut", "Zoom In": "Yakınlaştır", "Zoom Out": "Uzaklaştır",
+    Window: "Pencere", Minimize: "Simge durumuna küçült", Help: "Yardım",
+    "Check for Updates…": "Güncellemeleri denetle…", "My Account (website)": "Hesabım (web sitesi)", "Version {v}": "Sürüm {v}",
+    Download: "İndir", Later: "Daha sonra",
+    "Jeo Stone Studio {v} is available": "Jeo Stone Studio {v} yayımlandı",
+    "You have version {v}. Your account page opens in the browser; download and install it over this version — your projects stay.":
+      "Sürüm {v} kullanıyorsunuz. Hesap sayfanız tarayıcıda açılır; yeni sürümü indirip bu sürümün üzerine kurun — projeleriniz korunur.",
+    "You have the latest version.": "En son sürümü kullanıyorsunuz.", "Version {v}.": "Sürüm {v}.",
+    "Could not check for updates.": "Güncellemeler denetlenemedi.",
+    "Jeo Stone Studio could not start": "Jeo Stone Studio başlatılamadı",
+  },
+  pl: {
+    File: "Plik", "Open Data Folder": "Otwórz folder danych", Exit: "Zakończ", Close: "Zamknij",
+    Edit: "Edycja", Undo: "Cofnij", Redo: "Ponów", Cut: "Wytnij", Copy: "Kopiuj", Paste: "Wklej", Delete: "Usuń", "Select All": "Zaznacz wszystko",
+    View: "Widok", Reload: "Odśwież", "Full Screen": "Pełny ekran", "Actual Size": "Rzeczywisty rozmiar", "Zoom In": "Powiększ", "Zoom Out": "Pomniejsz",
+    Window: "Okno", Minimize: "Minimalizuj", Help: "Pomoc",
+    "Check for Updates…": "Sprawdź aktualizacje…", "My Account (website)": "Moje konto (strona)", "Version {v}": "Wersja {v}",
+    Download: "Pobierz", Later: "Później",
+    "Jeo Stone Studio {v} is available": "Dostępna jest nowa wersja Jeo Stone Studio: {v}",
+    "You have version {v}. Your account page opens in the browser; download and install it over this version — your projects stay.":
+      "Masz wersję {v}. Strona Twojego konta otworzy się w przeglądarce; pobierz nową wersję i zainstaluj ją na obecnej — Twoje projekty zostaną zachowane.",
+    "You have the latest version.": "Masz najnowszą wersję.", "Version {v}.": "Wersja {v}.",
+    "Could not check for updates.": "Nie udało się sprawdzić aktualizacji.",
+    "Jeo Stone Studio could not start": "Nie udało się uruchomić Jeo Stone Studio",
+  },
+};
+const LANG_COOKIE = "jeo-lang";
+let lang = "en";
+
+/** The text in the app's language; {v} is replaced by `v`. */
+function tr(text, v = "") {
+  return (TEXTS[lang]?.[text] ?? text).replace("{v}", v);
+}
+
+/** The computer's language when nothing was chosen in the studio. */
+function systemLang() {
+  const code = app.getLocale().slice(0, 2).toLowerCase();
+  return code in TEXTS ? code : "en";
+}
+
+/** Read the studio's choice and rebuild the menu when it changes. */
+async function followStudioLang() {
+  const pick = async () => {
+    const [cookie] = baseUrl ? await session.defaultSession.cookies.get({ url: baseUrl, name: LANG_COOKIE }) : [];
+    const next = cookie && (cookie.value === "en" || cookie.value in TEXTS) ? cookie.value : systemLang();
+    if (next !== lang) {
+      lang = next;
+      buildMenu();
+    }
+  };
+  await pick().catch(() => {});
+  session.defaultSession.cookies.on("changed", (_event, cookie) => {
+    if (cookie.name === LANG_COOKIE) pick().catch(() => {});
+  });
+}
+
 // ---------------------------------------------------------------- updates
 // The website sells the app, issues licences and hosts the installers.
 // Set "licenseServer" in desktop/app/package.json to the website address.
@@ -234,50 +396,66 @@ async function checkForUpdates(manual = false) {
     if (latest && compareVersions(latest, app.getVersion()) > 0) {
       const { response } = await dialog.showMessageBox({
         type: "info",
-        buttons: ["Download", "Later"],
+        buttons: [tr("Download"), tr("Later")],
         defaultId: 0,
         cancelId: 1,
-        message: `Jeo Stone Studio ${latest} is available`,
-        detail: `You have version ${app.getVersion()}. Your account page opens in the browser; download and install it over this version — your projects stay.`,
+        message: tr("Jeo Stone Studio {v} is available", latest),
+        detail: tr("You have version {v}. Your account page opens in the browser; download and install it over this version — your projects stay.", app.getVersion()),
       });
       if (response === 0) openOutside(`${LICENSE_SERVER}/account`);
     } else if (manual) {
-      dialog.showMessageBox({ type: "info", message: "You have the latest version.", detail: `Version ${app.getVersion()}.` });
+      dialog.showMessageBox({ type: "info", message: tr("You have the latest version."), detail: tr("Version {v}.", app.getVersion()) });
     }
   } catch (error) {
-    if (manual) dialog.showMessageBox({ type: "warning", message: "Could not check for updates.", detail: String(error?.message || error) });
+    if (manual) dialog.showMessageBox({ type: "warning", message: tr("Could not check for updates."), detail: String(error?.message || error) });
   }
 }
 
 function buildMenu() {
   const openData = {
-    label: "Open Data Folder",
+    label: tr("Open Data Folder"),
     click: () => shell.openPath(path.join(app.getPath("userData"), "data")),
   };
+  // Each item names its role (which brings its shortcut) and a translated label.
+  const item = (role, label) => ({ role, label: tr(label) });
   const template = [
     ...(isMac ? [{ role: "appMenu" }] : []),
-    { label: "File", submenu: [openData, { type: "separator" }, isMac ? { role: "close" } : { role: "quit" }] },
-    { role: "editMenu" },
+    { label: tr("File"), submenu: [openData, { type: "separator" }, isMac ? item("close", "Close") : item("quit", "Exit")] },
     {
-      label: "View",
+      label: tr("Edit"),
       submenu: [
-        { role: "reload" },
-        { role: "togglefullscreen" },
+        item("undo", "Undo"),
+        item("redo", "Redo"),
         { type: "separator" },
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
+        item("cut", "Cut"),
+        item("copy", "Copy"),
+        item("paste", "Paste"),
+        item("delete", "Delete"),
+        { type: "separator" },
+        item("selectAll", "Select All"),
+      ],
+    },
+    {
+      label: tr("View"),
+      submenu: [
+        item("reload", "Reload"),
+        item("togglefullscreen", "Full Screen"),
+        { type: "separator" },
+        item("resetZoom", "Actual Size"),
+        item("zoomIn", "Zoom In"),
+        item("zoomOut", "Zoom Out"),
         ...(app.isPackaged ? [] : [{ type: "separator" }, { role: "toggleDevTools" }]),
       ],
     },
-    { role: "windowMenu" },
+    { label: tr("Window"), role: "windowMenu", submenu: [item("minimize", "Minimize"), item("close", "Close")] },
     {
+      label: tr("Help"),
       role: "help",
       submenu: [
-        { label: "Check for Updates…", click: () => checkForUpdates(true) },
-        { label: "My Account (website)", click: () => LICENSE_SERVER && openOutside(`${LICENSE_SERVER}/account`) },
+        { label: tr("Check for Updates…"), click: () => checkForUpdates(true) },
+        { label: tr("My Account (website)"), click: () => LICENSE_SERVER && openOutside(`${LICENSE_SERVER}/account`) },
         { type: "separator" },
-        { label: `Version ${app.getVersion()}`, enabled: false },
+        { label: tr("Version {v}", app.getVersion()), enabled: false },
       ],
     },
   ];
@@ -325,7 +503,7 @@ async function smokeTest() {
     return {
       title: document.title,
       tabs: [...document.querySelectorAll("[data-slot=tabs-trigger]")].map((t) => t.textContent),
-      pieceRows: document.querySelectorAll(".pieces-row:not(.pieces-header)").length,
+      pieceCards: document.querySelectorAll(".piece-card").length,
       activationScreen: !!document.querySelector(".signin-card"),
       licence: await (await fetch("/api/desktop/licence")).json(),
       saveStatus: save.status,
@@ -340,9 +518,11 @@ async function smokeTest() {
 }
 
 app.whenReady().then(async () => {
+  lang = systemLang();
   buildMenu();
   try {
     await startServer();
+    await followStudioLang();
     if (process.env.JEO_SMOKE_TEST === "1") return smokeTest();
     createWindow();
     // Quietly look for a newer release a few seconds after start.
@@ -355,7 +535,7 @@ app.whenReady().then(async () => {
       return app.exit(1);
     }
     dialog.showErrorBox(
-      "Jeo Stone Studio could not start",
+      tr("Jeo Stone Studio could not start"),
       `${error instanceof Error ? error.message : String(error)}\n\nServer folder: ${serverDir}`,
     );
     app.quit();

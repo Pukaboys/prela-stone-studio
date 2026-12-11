@@ -13,12 +13,11 @@ const logout = await import("@/app/api/auth/logout/route");
 const password = await import("@/app/api/auth/password/route");
 const activate = await import("@/app/api/licence/activate/route");
 const download = await import("@/app/api/download/route");
-const twoStep = await import("@/app/api/admin/2fa/route");
 const adminActivity = await import("@/app/api/admin/activity/route");
 const accounts = await import("@/lib/accounts");
 const activity = await import("@/lib/activity");
 const { getStore } = await import("@/lib/storage");
-const { setUpTwoStep } = await import("./admin-helper");
+const { openAdmin } = await import("./admin-helper");
 
 let n = 1;
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
@@ -40,7 +39,7 @@ let carla = "";
 
 describe("customer activity log", () => {
   it("records sign-ups, sign-ins, wrong passwords and password changes, without secrets", async () => {
-    const c = await signup.POST(req("auth/signup", { json: { email: "carla@example.com", password: "carla-pass-2026" } }));
+    const c = await signup.POST(req("auth/signup", { json: { acceptTerms: true, email: "carla@example.com", password: "carla-pass-2026" } }));
     const cookie = cookieOf(c);
     customerId = (await accounts.findByEmail("carla@example.com"))!.id;
     expect((await login.POST(req("auth/login", { json: { email: "carla@example.com", password: "nope-nope-nope" }, ip: "203.0.113.7" }))).status).toBe(401);
@@ -70,17 +69,16 @@ describe("customer activity log", () => {
   });
 
   it("the owner can read it and download it as CSV; nobody else can", async () => {
-    boss = cookieOf(await signup.POST(req("auth/signup", { json: { email: "boss@example.com", password: "boss-pass-2026" } })));
+    await signup.POST(req("auth/signup", { json: { acceptTerms: true, email: "boss@example.com", password: "boss-pass-2026" } }));
     process.env.ADMIN_ACCOUNT_ID = (await accounts.findByEmail("boss@example.com"))!.id;
-    expect((await adminActivity.GET(req("admin/activity", { cookie: carla }))).status).toBe(403);
-    expect((await adminActivity.GET(req("admin/activity", { cookie: boss }))).status).toBe(428);
-    await setUpTwoStep((json) => twoStep.POST(req("admin/2fa", { json, cookie: boss })));
+    expect((await adminActivity.GET(req("admin/activity", { cookie: carla }))).status).toBe(401);
+    boss = (await openAdmin("boss@example.com", "boss-pass-2026")).cookie;
 
     const one = (await (await adminActivity.GET(req(`admin/activity?account=${customerId}`, { cookie: boss }))).json()) as { entries: { action: string; email: string }[] };
     expect(one.entries.every((e) => e.email === "carla@example.com")).toBe(true);
     expect(one.entries.at(-1)!.action).toBe("Account created");
     const all = (await (await adminActivity.GET(req("admin/activity", { cookie: boss }))).json()) as { entries: { email: string }[] };
-    expect(new Set(all.entries.map((e) => e.email))).toEqual(new Set(["carla@example.com", "boss@example.com"]));
+    expect(new Set(all.entries.map((e) => e.email))).toEqual(new Set(["carla@example.com"]));
 
     const csv = await adminActivity.GET(req(`admin/activity?account=${customerId}&format=csv`, { cookie: boss }));
     expect(csv.headers.get("content-type")).toContain("text/csv");

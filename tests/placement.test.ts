@@ -76,9 +76,10 @@ describe("free spots and slabs", () => {
     expect(after.pieces.map((p) => p.slab)).toEqual(["s1", "s1", "s1"]);
     expect(issues(after)).toEqual([]);
   });
-  it("the last slab cannot be deleted", () => {
-    const only = demo();
-    expect(removeSlab(only, "s1")).toBe(only);
+  it("pieces of the last slab wait for the next one", () => {
+    const after = removeSlab(demo(), "s1");
+    expect(after.slabs).toEqual([]);
+    expect(after.pieces.map((p) => p.slab)).toEqual(["", "", ""]);
   });
 });
 

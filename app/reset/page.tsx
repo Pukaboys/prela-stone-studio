@@ -1,32 +1,36 @@
 "use client";
 /**
  * Forgotten password.
- * Without ?token: ask for the email and send a reset link.
- * With ?token (from the email): choose a new password.
+ * Without ?token: ask for the email and send a reset link (or, while email is
+ * not set up, pass the request on to the admin page).
+ * With ?token (from the link): choose a new password.
  */
 import { useEffect, useState } from "react";
 import "../site.css";
 import { SiteFooter, SiteHeader } from "@/components/site/chrome";
+import { msg, useT } from "@/lib/i18n";
 
 async function post(url: string, data: unknown) {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-  const json = (await r.json().catch(() => ({}))) as { error?: string };
-  if (!r.ok) throw new Error(json.error ?? `Something went wrong (${r.status}).`);
+  const json = (await r.json().catch(() => ({}))) as { error?: string; sent?: boolean };
+  if (!r.ok) throw new Error(json.error ?? msg("Something went wrong. Please try again."));
   return json;
 }
 
 export default function Reset() {
+  const t = useT();
   const [token, setToken] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+  const [sent, setSent] = useState(true);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get("token");
+    const token = new URLSearchParams(window.location.search).get("token");
     // After the first render (keeps server and client markup equal).
-    Promise.resolve().then(() => setToken(t));
+    Promise.resolve().then(() => setToken(token));
   }, []);
 
   const run = async (fn: () => Promise<void>) => {
@@ -56,25 +60,25 @@ export default function Reset() {
               });
             }}
           >
-            <h1>Choose a new password</h1>
-            <p className="muted">Setting a new password signs out every browser that uses this account.</p>
+            <h1>{t("Choose a new password")}</h1>
+            <p className="muted">{t("Setting a new password signs out every browser that uses this account.")}</p>
             <label className="auth-field">
-              <span>New password</span>
+              <span>{t("New password")}</span>
               <input type="password" autoComplete="new-password" minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
-              <small>At least 10 characters, with letters and a number.</small>
+              <small>{t("At least 10 characters, with letters and a number.")}</small>
             </label>
             {error && (
               <p className="auth-error" role="alert">
-                {error}
+                {t(error)}
               </p>
             )}
             <button className="btn btn-primary auth-submit" disabled={busy}>
-              {busy ? "Please wait…" : "Save new password"}
+              {busy ? t("Please wait…") : t("Save new password")}
             </button>
             {error && (
               <p className="auth-foot muted">
                 <a href="/reset">
-                  Ask for a new link
+                  {t("Ask for a new link")}
                 </a>
               </p>
             )}
@@ -85,36 +89,38 @@ export default function Reset() {
             onSubmit={(e) => {
               e.preventDefault();
               run(async () => {
-                await post("/api/auth/forgot", { email });
+                setSent((await post("/api/auth/forgot", { email })).sent !== false);
                 setDone(email);
               });
             }}
           >
-            <h1>Forgot your password?</h1>
+            <h1>{t("Forgot your password?")}</h1>
             {done ? (
               <p className="auth-ok" role="status">
-                If an account exists for {done}, we have sent it a link to choose a new password. It works for 1 hour. Check your spam folder if it does not arrive.
+                {sent
+                  ? t("If an account exists for {email}, we have sent it a link to choose a new password. It works for 1 hour. Check your spam folder if it does not arrive.", { email: done })
+                  : t("We have received your request. If an account exists for {email}, we will contact you with a link to choose a new password.", { email: done })}
               </p>
             ) : (
               <>
-                <p className="muted">Enter your account email and we send you a link to choose a new password.</p>
+                <p className="muted">{t("Enter your account email and we will send you a link to choose a new password.")}</p>
                 <label className="auth-field">
-                  <span>Email</span>
+                  <span>{t("Email")}</span>
                   <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
                 </label>
                 {error && (
                   <p className="auth-error" role="alert">
-                    {error}
+                    {t(error)}
                   </p>
                 )}
                 <button className="btn btn-primary auth-submit" disabled={busy}>
-                  {busy ? "Please wait…" : "Send reset link"}
+                  {busy ? t("Please wait…") : t("Ask for a reset link")}
                 </button>
               </>
             )}
             <p className="auth-foot muted">
               <a href="/login">
-                Back to sign in
+                {t("Back to sign in")}
               </a>
             </p>
           </form>

@@ -1,6 +1,6 @@
-import { getAccount, listAccounts } from "@/lib/accounts";
+import { getAccount, ownerStatus } from "@/lib/accounts";
 import { KEEP_MONTHS, activityCsv, activityFor, allActivity, fillEarlierHistory, type ActivityRow } from "@/lib/activity";
-import { adminAccess } from "@/lib/admin";
+import { adminAccess, listCustomers } from "@/lib/admin";
 import { audit } from "@/lib/audit";
 import { err, ok } from "@/lib/http";
 
@@ -16,17 +16,18 @@ export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const csv = q.get("format") === "csv";
   const id = q.get("account");
-  await fillEarlierHistory(await listAccounts());
+  const customers = await listCustomers();
+  await fillEarlierHistory(customers);
   let rows: ActivityRow[];
   let label: string;
   if (id) {
     const a = await getAccount(id);
-    if (!a) return err(404, "No such account.");
+    if (!a || (await ownerStatus(a)) === "owner") return err(404, "No such customer.");
     rows = (await activityFor(a.id)).map((e) => ({ ...e, email: a.email }));
     label = a.email;
   } else {
     const months = Math.min(KEEP_MONTHS, Math.max(1, Math.floor(Number(q.get("months") ?? KEEP_MONTHS)) || 1));
-    rows = await allActivity(months, await listAccounts());
+    rows = await allActivity(months, customers);
     label = `all customers, ${months} month${months === 1 ? "" : "s"}`;
   }
   if (!csv) return ok({ entries: rows.slice(0, 5000), total: rows.length, keepMonths: KEEP_MONTHS });

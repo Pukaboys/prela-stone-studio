@@ -1,13 +1,15 @@
 "use client";
 /** Admin: upload desktop installers in pieces and publish a version. */
 import { useEffect, useState } from "react";
+import { readAnswer as json } from "@/components/admin/api";
 import type { Manifest, Platform, UploadedFile } from "@/lib/downloads";
 
 const CHUNK = 4 * 1024 * 1024;
-const LIST: { id: Platform; field: "windows" | "macArm" | "macIntel"; label: string; accept: string }[] = [
+const LIST: { id: Platform; field: "windows" | "macArm" | "macIntel" | "macLegacy"; label: string; accept: string }[] = [
   { id: "windows", field: "windows", label: "Windows", accept: ".exe" },
   { id: "mac-arm", field: "macArm", label: "Mac (Apple Silicon)", accept: ".dmg,.zip" },
   { id: "mac-intel", field: "macIntel", label: "Mac (Intel)", accept: ".dmg,.zip" },
+  { id: "mac-legacy", field: "macLegacy", label: "Mac (macOS 11)", accept: ".dmg,.zip" },
 ];
 const mb = (n?: number) => (n ? `${(n / 1048576).toFixed(1)} MB` : "");
 /** "Jeo Stone Studio Setup 1.0.1.exe" → "1.0.1". */
@@ -17,12 +19,6 @@ const nextVersion = (v?: string) => {
   return m ? `${m[1]}.${m[2]}.${Number(m[3]) + 1}` : "1.0.0";
 };
 
-async function json<T>(r: Response): Promise<T> {
-  const data = (await r.json().catch(() => ({}))) as T & { error?: string };
-  if (r.status === 428) window.location.reload(); // two-step code expired
-  if (!r.ok) throw new Error(data.error ?? `Request failed (${r.status}).`);
-  return data;
-}
 const postJson = (data: unknown) =>
   fetch("/api/admin/release", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
 
@@ -94,8 +90,8 @@ export default function AdminReleases({ onChanged }: { onChanged: () => void }) 
   }
 
   return (
-    <section className="account-card releases">
-      <h2>Desktop app downloads</h2>
+    <section className="releases">
+      <h1>Desktop app</h1>
       {m && (
         <p className="muted">
           {m.version ? `Live: version ${m.version}${m.published ? ` · published ${new Date(m.published).toLocaleDateString()}` : ""}` : "Nothing published yet."}
@@ -136,10 +132,10 @@ export default function AdminReleases({ onChanged }: { onChanged: () => void }) 
         </ul>
       )}
 
-      <h3>Publish a new version</h3>
+      <h2>Publish a new version</h2>
       <p className="muted">
         Build the installers (Windows: <code>pnpm desktop:win</code> → release folder; Mac: GitHub → Actions → Desktop installers), choose them below and publish. Platforms
-        you leave empty keep their current file.
+        you leave empty keep their current file. <b>Mac (macOS 11)</b> is the <code>-macos11-x64.dmg</code> file, for older Macs that cannot update past macOS 11 Big Sur.
       </p>
       <div className="release-form">
         <label className="auth-field">

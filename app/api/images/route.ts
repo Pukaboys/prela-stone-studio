@@ -1,3 +1,4 @@
+import { msg } from "@/lib/msg";
 import { TooLarge, readBytes } from "@/lib/http";
 import { quotaFull, requireStudio } from "@/lib/studio-access";
 import { getStore } from "@/lib/storage";
@@ -35,7 +36,7 @@ export async function POST(req: Request) {
     const { prefix } = access;
     const mime = req.headers.get("content-type") || "";
     if (!TYPES.includes(mime))
-      return new Response("Use a JPG, PNG or WebP image.", { status: 400 });
+      return new Response(msg("Use a JPG, PNG or WebP image."), { status: 400 });
     const full = await quotaFull(access, "images");
     if (full) return full;
     // Stops reading as soon as the limit is passed (also without Content-Length).
@@ -44,8 +45,8 @@ export async function POST(req: Request) {
     await (await getStore()).put(prefix + "images/" + id, bytes.slice().buffer, mime);
     return Response.json({ url: "/api/images?id=" + id });
   } catch (e) {
-    if (e instanceof TooLarge) return new Response("Image exceeds 8 MB", { status: 413 });
+    if (e instanceof TooLarge) return new Response(msg("Image exceeds 8 MB"), { status: 413 });
     console.error(e);
-    return new Response("Upload failed. Please try again.", { status: 503 });
+    return new Response(msg("Upload failed. Please try again."), { status: 503 });
   }
 }

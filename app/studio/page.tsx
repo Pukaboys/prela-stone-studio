@@ -3,7 +3,7 @@ import { useState, useRef, useEffect } from "react";
 import Assembly3D from "@/components/assembly-3d";
 import Num from "@/components/num-field";
 import Inspector from "@/components/studio/inspector";
-import SlabCanvas from "@/components/studio/slab-canvas";
+import SlabCanvas, { GuideLines, slabView } from "@/components/studio/slab-canvas";
 import { ChecksContent, DefectsContent, HelpContent } from "@/components/studio/dialogs";
 import { DefectPainter, SlabThumb, ZoomBoard } from "@/components/studio/basics";
 import {
@@ -25,11 +25,19 @@ import SettingsContent from "@/components/studio/settings-dialog";
 import { DEFAULT_PREFS, loadPrefs, savePrefs, type Prefs } from "@/lib/preferences";
 import QuotePanel from "@/components/quote-panel";
 import SyncPanel from "@/components/sync-panel";
+import SharePanel from "@/components/share-panel";
+import { isLang, loadLang, locale, msg, useLang, useT } from "@/lib/i18n";
 import ShapeThumb from "@/components/shape-thumb";
-import PerspectiveEditor from "@/components/perspective-editor";
+import { hasRoom, placeInAssembly, tiltedFloor } from "@/lib/assembly";
+import PerspectiveEditor, { type SlabFrame } from "@/components/perspective-editor";
 import EdgeCutsEditor from "@/components/edge-cuts";
 import ShapeEditor from "@/components/shape-editor";
 import ShapeScanner, { type ScannedShape } from "@/components/shape-scanner";
+import DxfImporter from "@/components/dxf-importer";
+import StockPicker from "@/components/stock-picker";
+import type { StockItem } from "@/lib/office";
+import type { ImportedPiece } from "@/lib/dxf-import";
+import { magnet, magnetReach, type Guide } from "@/lib/snap";
 import { SHAPE_LABEL, pathD, pieceOutline } from "@/lib/shapes";
 import PiecesPage from "@/components/pieces-page";
 import AssemblyPad, { applyDelta } from "@/components/assembly-pad";
@@ -45,6 +53,7 @@ import {
   FolderOpen,
   Settings as SettingsIcon,
   Layers,
+  ClipboardList,
   ScanLine,
   Move,
   Trash2,
@@ -52,6 +61,7 @@ import {
   TriangleAlert,
   Maximize2,
   ArrowUpRight,
+  CircleHelp,
   SlidersHorizontal,
   ZoomIn,
   ZoomOut,
@@ -60,6 +70,7 @@ import {
   FlipHorizontal2,
   Printer,
   Receipt,
+  Link2,
   LogOut,
   UserRound,
   Crop,
@@ -83,6 +94,11 @@ import {
   pieceGap,
   findFreeSpot,
   removeSlab,
+  placeLoosePieces,
+  outlineOnSlab,
+  slabArea,
+  slabOutline,
+  NO_SLAB,
   placement,
   rotateOnSlab,
   slabAngleOf,
@@ -129,6 +145,8 @@ const forget = (k: string) => {
 const clearDraft = () => forget(DRAFT);
 
 function StudioApp({ user }: { user: StudioUser }) {
+  const lang = useLang();
+  const t = useT();
   const [pr, setPr] = useState<Project>(defaultProject),
     [sid, setSid] = useState("s1"),
     [selected, setSelected] = useState("p1"),
@@ -141,6 +159,8 @@ function StudioApp({ user }: { user: StudioUser }) {
     [projects, setProjects] = useState<ProjectSummary[]>([]),
     [loadError, setLoadError] = useState(""),
     [zoom, setZoom] = useState(1),
+    // Lines a dragged piece is snapped to.
+    [guides, setGuides] = useState<{ assembly: boolean; lines: Guide[] } | null>(null),
     [showLabels, setShowLabels] = useState(true),
     [assembly3d, setAssembly3d] = useState(true);
   const replacePhoto = useRef(false);
@@ -152,7 +172,12 @@ function StudioApp({ user }: { user: StudioUser }) {
   };
   useEffect(() => {
     // After the first render (keeps server and client markup equal).
-    Promise.resolve().then(() => setPrefsState(loadPrefs()));
+    Promise.resolve().then(() => {
+      setPrefsState(loadPrefs());
+      // Every project has its own id from the start, before its first save:
+      // a save or an undo can then never mix up two projects.
+      setPr((p) => (p.id ? p : { ...p, id: crypto.randomUUID() }));
+    });
   }, []);
   // Autosave and the unsaved-changes copy kept on this device.
   const saving = useRef(false),
@@ -165,8 +190,8 @@ function StudioApp({ user }: { user: StudioUser }) {
   const limited = user.mode === "desktop" && user.limited;
   const blocked = (what: string) => {
     if (!limited) return false;
-    toast.error(`${what} is switched off in limited mode.`, {
-      description: user.mode === "desktop" && user.reason === "offline-too-long" ? "Connect to the internet so the app can check your licence." : "Renew your licence to continue.",
+    toast.error(t("{what} is switched off in limited mode.", { what: t(what) }), {
+      description: user.mode === "desktop" && user.reason === "offline-too-long" ? t("Connect to the internet so the app can check your licence.") : t("Renew your licence to continue."),
     });
     return true;
   };
@@ -179,15 +204,20 @@ function StudioApp({ user }: { user: StudioUser }) {
     drag = useRef<DragState | null>(null),
     current = useRef(pr);
   current.current = pr;
-  const slab = pr.slabs.find((s) => s.id === sid) || pr.slabs[0],
+  // A new project starts without a slab.
+  const hasSlab = pr.slabs.length > 0;
+  const slab = pr.slabs.find((s) => s.id === sid) || pr.slabs[0] || NO_SLAB,
     piece = pr.pieces.find((p) => p.id === selected),
     photoCrop = slabCrop(slab),
     slabImage = slabImageRect(slab),
-    warnings = issues(pr),
+    warnings = issues(pr, t),
     slabPieces = pr.pieces.filter((p) => p.slab === slab.id);
-  const used =
-    (slabPieces.reduce((a, p) => a + pieceArea(p), 0) / (slab.w * slab.h)) * 100;
+  const used = hasSlab
+    ? (slabPieces.reduce((a, p) => a + pieceArea(p), 0) / slabArea(slab)) * 100
+    : 0;
   const assemblyCorners = pr.pieces.flatMap((p) => {
+    const tilted = tiltedFloor(pr, p);
+    if (tilted) return tilted;
     const angle = ((p.rz ?? 0) * Math.PI) / 180,
       c = Math.cos(angle),
       s = Math.sin(angle);
@@ -208,6 +238,11 @@ function StudioApp({ user }: { user: StudioUser }) {
       1500,
       Math.max(0, ...assemblyCorners.map((p) => p.y)) - assemblyMinY + 100,
     );
+  // Zoomed out, the drawing area grows around the pieces instead of the picture shrinking.
+  const wide = 1 / Math.min(1, zoom);
+  const assemblyBox =
+    (drag.current?.assembly && drag.current.box) ||
+    `${assemblyMinX - 80 - ((aw + 160) * (wide - 1)) / 2} ${assemblyMinY - 80 - ((ah + 160) * (wide - 1)) / 2} ${(aw + 160) * wide} ${(ah + 160) * wide}`;
   function checkpoint() {
     past.current.push(structuredClone(current.current));
     if (past.current.length > 50) past.current.shift();
@@ -238,9 +273,9 @@ function StudioApp({ user }: { user: StudioUser }) {
     }
   }
   function addPiece() {
-    if (blocked("Adding pieces")) return;
+    if (blocked(msg("Adding pieces"))) return;
     const id = crypto.randomUUID();
-    change((p) => {
+    changeWithNew((p) => {
       const spot = findFreeSpot(p, slab.id, prefs.pieceW, prefs.pieceH) ?? { x: p.margin, y: p.margin };
       return {
       ...p,
@@ -248,7 +283,7 @@ function StudioApp({ user }: { user: StudioUser }) {
         ...p.pieces,
         {
           id,
-          name: "Piece " + (p.pieces.length + 1),
+          name: `${t("Piece")} ${p.pieces.length + 1}`,
           slab: slab.id,
           w: prefs.pieceW,
           h: prefs.pieceH,
@@ -267,13 +302,21 @@ function StudioApp({ user }: { user: StudioUser }) {
         },
       ],
       };
-    });
+    }, id);
     setSelected(id);
   }
-  function duplicatePiece(source: Piece) {
-    if (blocked("Adding pieces")) return;
-    const id = crypto.randomUUID();
+  /** Add one piece to the project; it also gets a free place in the assembly. */
+  function changeWithNew(fn: (p: Project) => Project, id: string) {
     change((p) => {
+      const next = fn(p);
+      const to = placeInAssembly(next, id, {});
+      return { ...next, pieces: next.pieces.map((q) => (q.id === id ? { ...q, ...to } : q)) };
+    });
+  }
+  function duplicatePiece(source: Piece) {
+    if (blocked(msg("Adding pieces"))) return;
+    const id = crypto.randomUUID();
+    changeWithNew((p) => {
       const f = footprint(source);
       const spot = findFreeSpot(p, source.slab, f.w, f.h) ?? {
         x: source.x + 50,
@@ -295,37 +338,35 @@ function StudioApp({ user }: { user: StudioUser }) {
         },
       ],
       };
-    });
+    }, id);
     setSelected(id);
   }
   /**
    * Delete a slab and its defect marks. Its pieces are not lost: they move to
-   * the first remaining slab, each into a free spot. The last slab cannot be
-   * deleted because a project needs at least one.
+   * the first remaining slab, each into a free spot; without another slab
+   * they wait for the next one.
    */
   function deleteSlab(target: Slab) {
     const before = current.current;
     const rest = before.slabs.filter((s) => s.id !== target.id);
-    if (!rest.length) {
-      toast.error("A project needs at least one slab.");
-      return;
-    }
     const moving = before.pieces.filter((p) => p.slab === target.id);
-    const question = moving.length
-      ? `Delete slab “${target.name}”?\n\nIts ${moving.length} piece${moving.length > 1 ? "s" : ""} will move to “${rest[0].name}”.`
-      : `Delete slab “${target.name}”?`;
+    const question = moving.length && !rest.length
+      ? t("Delete slab “{name}”?", { name: target.name }) + "\n\n" + t("Its pieces ({n}) are kept and go onto the next slab you add.", { n: moving.length })
+      : moving.length
+      ? t("Delete slab “{name}”?", { name: target.name }) + "\n\n" + t("Its pieces ({n}) will move to “{to}”.", { n: moving.length, to: rest[0].name })
+      : t("Delete slab “{name}”?", { name: target.name });
     if (!window.confirm(question)) return;
     change((p) => removeSlab(p, target.id));
-    if (sid === target.id) setSid(rest[0].id);
+    if (sid === target.id) setSid(rest[0]?.id ?? "");
     if (dialog === "slab" || dialog === "photo") setDialog("");
-    toast(`Deleted slab “${target.name}”`, {
-      description: moving.length ? `${moving.length} piece${moving.length > 1 ? "s" : ""} moved to “${rest[0].name}”.` : undefined,
-      action: { label: "Undo", onClick: () => undo() },
+    toast(t("Deleted slab “{name}”", { name: target.name }), {
+      description: moving.length && rest.length ? t("Pieces moved to “{to}”: {n}", { n: moving.length, to: rest[0].name }) : undefined,
+      action: { label: t("Undo"), onClick: () => undo() },
     });
   }
   /** Add each scanned shape as a free-form piece in the first free spot. */
   function addScannedPieces(shapes: ScannedShape[]) {
-    if (blocked("Adding pieces")) return;
+    if (blocked(msg("Adding pieces"))) return;
     if (!shapes.length) return;
     let firstId = "";
     change((p) => {
@@ -340,7 +381,7 @@ function StudioApp({ user }: { user: StudioUser }) {
             ...next.pieces,
             {
               id,
-              name: `Scanned ${next.pieces.length + 1}`,
+              name: t("Scanned {n}", { n: next.pieces.length + 1 }),
               slab: slab.id,
               w: sh.w,
               h: sh.h,
@@ -360,7 +401,89 @@ function StudioApp({ user }: { user: StudioUser }) {
     });
     if (firstId) setSelected(firstId);
     setDialog("");
-    toast.success(`Added ${shapes.length} scanned piece${shapes.length > 1 ? "s" : ""}`);
+    toast.success(t("Scanned pieces added: {n}", { n: shapes.length }));
+  }
+  /**
+   * Add a slab or remnant from the stock: its photo, size and thickness, and
+   * mark it reserved for this project.
+   */
+  async function addStockSlab(item: StockItem) {
+    if (blocked(msg("Adding slabs"))) return;
+    setBusy(true);
+    try {
+      // Fit the photo to the slab's proportions (centre crop), as for uploads.
+      const img = new Image();
+      await new Promise<void>((ok, fail) => {
+        img.onload = () => ok();
+        img.onerror = () => fail(Error(msg("The stock photo could not load.")));
+        img.src = item.image;
+      });
+      const photoWidth = img.naturalWidth, photoHeight = img.naturalHeight;
+      const sourceAspect = photoWidth / photoHeight, targetAspect = item.w / item.h;
+      const crop = sourceAspect > targetAspect
+        ? { x: (1 - targetAspect / sourceAspect) / 2, y: 0, w: targetAspect / sourceAspect, h: 1 }
+        : { x: 0, y: (1 - sourceAspect / targetAspect) / 2, w: 1, h: sourceAspect / targetAspect };
+      const id = crypto.randomUUID();
+      const name = `${item.kind === "remnant" ? t("Remnant") + " · " : ""}${item.material}${item.ref ? " #" + item.ref : ""}`.slice(0, 120);
+      change((p) => placeLoosePieces({
+        ...p,
+        slabs: [...p.slabs, { id, name, w: item.w, h: item.h, thickness: item.thickness, image: item.image, photoWidth, photoHeight, crop, stockId: item.id }],
+      }));
+      setSid(id);
+      setDialog("");
+      const r = await fetch("/api/stock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...item, status: "reserved", projectId: current.current.id || item.projectId }),
+      });
+      toast.success(t("Added “{name}”", { name }), { description: r.ok ? t("Marked as reserved in the stock.") : t("Could not mark it reserved in the stock.") });
+    } catch (e) {
+      toast.error(t(e instanceof Error ? e.message : String(e)));
+    } finally {
+      setBusy(false);
+    }
+  }
+  /** Add pieces read from a DXF drawing, each in the first free spot of the current slab. */
+  function addImportedPieces(found: ImportedPiece[]) {
+    if (blocked(msg("Adding pieces"))) return;
+    const room = 100 - current.current.pieces.length;
+    if (room <= 0) {
+      toast.error(t("A project holds at most 100 pieces."));
+      return;
+    }
+    const list = found.slice(0, room);
+    let firstId = "";
+    change((p) => {
+      let next = p;
+      list.forEach((f, n) => {
+        const id = crypto.randomUUID();
+        if (!n) firstId = id;
+        const spot = findFreeSpot(next, slab.id, f.w, f.h) ?? { x: next.margin, y: next.margin };
+        const piece: Piece = {
+          id,
+          name: f.name,
+          slab: slab.id,
+          w: f.w,
+          h: f.h,
+          ...spot,
+          ax: 0,
+          ay: Math.max(0, ...next.pieces.map((q) => q.ay + q.h + 20)),
+          rot: false,
+          holeW: 0,
+          holeH: 0,
+          color: colors[next.pieces.length % colors.length],
+          ...(f.shape ? { shape: f.shape } : {}),
+          ...(f.openings.length ? { openings: f.openings } : {}),
+        };
+        next = { ...next, pieces: [...next.pieces, piece] };
+      });
+      return next;
+    });
+    if (firstId) setSelected(firstId);
+    setDialog("");
+    toast.success(t("Pieces added from DXF: {n}", { n: list.length }), {
+      description: list.length < found.length ? t("{n} left out: a project holds at most 100 pieces.", { n: found.length - list.length }) : t("Use Auto-arrange on the slab layout to place them."),
+    });
   }
   /** Automatic layout; `onlyProblems` keeps well-placed pieces where they are. */
   async function arrange(onlyProblems: boolean) {
@@ -369,9 +492,9 @@ function StudioApp({ user }: { user: StudioUser }) {
     if (!r.placed && !r.unplaced.length) return;
     change(() => r.project);
     const left = issues(r.project).filter((i) => i.kind === "placement").length;
-    const msg = `${r.placed} piece${r.placed === 1 ? "" : "s"} placed${r.unplaced.length ? `; no room for ${r.unplaced.join(", ")}` : ""}`;
-    if (r.unplaced.length || left) toast.warning(msg, { description: left ? `${left} placement issue${left === 1 ? "" : "s"} left. Add a slab or resize pieces.` : undefined, action: { label: "Undo", onClick: () => undo() } });
-    else toast.success(msg, { action: { label: "Undo", onClick: () => undo() } });
+    const text = t("Pieces placed: {n}", { n: r.placed }) + (r.unplaced.length ? "; " + t("no room for {names}", { names: r.unplaced.join(", ") }) : "");
+    if (r.unplaced.length || left) toast.warning(text, { description: left ? t("Placement issues left: {n}. Add a slab or resize pieces.", { n: left }) : undefined, action: { label: t("Undo"), onClick: () => undo() } });
+    else toast.success(text, { action: { label: t("Undo"), onClick: () => undo() } });
   }
   /** Patch any piece by id (the inspector's `patch` only edits the selection). */
   function patchPiece(id: string, values: Partial<Piece>, record = true) {
@@ -397,13 +520,13 @@ function StudioApp({ user }: { user: StudioUser }) {
       pieces: p.pieces.filter((q) => q.id !== target.id),
     }));
     setSelected("");
-    toast(`Deleted “${target.name}”`, {
-      action: { label: "Undo", onClick: () => undo() },
+    toast(t("Deleted “{name}”", { name: target.name }), {
+      action: { label: t("Undo"), onClick: () => undo() },
     });
   }
   /** Save to this copy's project store; returns the project id, or null on failure. */
   async function save(): Promise<string | null> {
-    if (blocked("Saving")) return null;
+    if (blocked(msg("Saving"))) return null;
     return persist(false);
   }
   /**
@@ -419,8 +542,10 @@ function StudioApp({ user }: { user: StudioUser }) {
     saving.current = true;
     if (quiet) setAutoSaving(true);
     else setBusy(true);
+    const snapshot = current.current;
+    // Another project may be opened while this one is still being saved.
+    const stillOpen = () => current.current.id === snapshot.id;
     try {
-      const snapshot = current.current;
       const r = await fetch("/api/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -428,20 +553,21 @@ function StudioApp({ user }: { user: StudioUser }) {
       });
       if (!r.ok) throw Error(await r.text());
       const { id } = (await r.json()) as { id: string };
-      setPr((p) => ({ ...p, id }));
-      const clean = current.current === snapshot;
-      setSaved(clean ? "saved" : "dirty");
-      if (clean) clearDraft();
-      remember(LAST_PROJECT, id);
+      if (stillOpen()) {
+        const clean = current.current === snapshot;
+        setSaved(clean ? "saved" : "dirty");
+        if (clean) clearDraft();
+        remember(LAST_PROJECT, id);
+      }
       autosaveFailed.current = false;
-      if (!quiet) toast.success("Project saved");
+      if (!quiet) toast.success(t("Project saved"));
       return id;
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = t(e instanceof Error ? e.message : String(e));
       if (!quiet) toast.error(message);
-      else if (!autosaveFailed.current) {
+      else if (stillOpen() && !autosaveFailed.current) {
         autosaveFailed.current = true;
-        toast.error("Autosave failed", { description: `${message} Your changes are kept on this device; press Save project to try again.` });
+        toast.error(t("Autosave failed"), { description: `${message} ${t("Your changes are kept on this device; press Save project to try again.")}` });
       }
       return null;
     } finally {
@@ -450,6 +576,27 @@ function StudioApp({ user }: { user: StudioUser }) {
       else setBusy(false);
       setAutoTick((t) => t + 1);
     }
+  }
+  /** An empty project: no slab and no pieces, with your prices and cutting rules. */
+  function startProject(name: string) {
+    if (saved === "dirty" && !confirm(t("Discard unsaved changes and start a new project?"))) return;
+    checkpoint();
+    const p = defaultProject();
+    p.id = crypto.randomUUID();
+    p.name = name.trim() || t("Untitled project");
+    p.slabs = [];
+    p.pieces = [];
+    p.defects = [];
+    // Cutting rules chosen in Settings → "Use for new projects".
+    const { kerf, margin, ...cut } = prefs.newProject;
+    Object.assign(p, { kerf, margin, cut });
+    setPr(p);
+    setSid("");
+    setSelected("");
+    setView("pieces");
+    // A named project is meant to be kept: autosave stores it.
+    setSaved(name.trim() && !limited ? "dirty" : "new");
+    setDialog("");
   }
   async function openProjects() {
     setDialog("projects");
@@ -466,17 +613,19 @@ function StudioApp({ user }: { user: StudioUser }) {
   async function load(id: string) {
     if (
       saved === "dirty" &&
-      !window.confirm("Open this project and discard unsaved changes?")
+      !window.confirm(t("Open this project and discard unsaved changes?"))
     )
       return;
     try {
+      // A running save of this same project must land first, or an older copy opens.
+      while (saving.current) await new Promise((r) => setTimeout(r, 100));
       const r = await fetch("/api/projects?id=" + id);
       if (!r.ok) throw Error(await r.text());
       const p = await r.json();
-      if (!validProject(p)) throw Error("This project could not be read.");
+      if (!validProject(p)) throw Error(msg("This project could not be read."));
       checkpoint();
       setPr(p);
-      setSid(p.slabs[0].id);
+      setSid(p.slabs[0]?.id ?? "");
       setSelected(p.pieces[0]?.id || "");
       setSaved("saved");
       clearDraft();
@@ -487,15 +636,14 @@ function StudioApp({ user }: { user: StudioUser }) {
     }
   }
   async function upload(f?: File) {
-    if (!f || blocked("Adding slab photos")) return;
+    if (!f || blocked(msg("Adding slab photos"))) return;
     if (!["image/jpeg", "image/png", "image/webp"].includes(f.type)) {
-      toast.error(
-        "Choose JPG, PNG, or WebP. For iPhone photos, export as JPG.",
+      toast.error(t("Choose JPG, PNG, or WebP. For iPhone photos, export as JPG."),
       );
       return;
     }
     if (f.size > 25000000) {
-      toast.error("Choose an image under 25 MB.");
+      toast.error(t("Choose an image under 25 MB."));
       return;
     }
     setBusy(true);
@@ -511,7 +659,7 @@ function StudioApp({ user }: { user: StudioUser }) {
       bitmap.close();
       const blob = await new Promise<Blob>((resolve, reject) =>
         c.toBlob(
-          (b) => (b ? resolve(b) : reject(Error("Could not process image"))),
+          (b) => (b ? resolve(b) : reject(Error(msg("Could not process image")))),
           "image/jpeg",
           0.92,
         ),
@@ -549,15 +697,15 @@ function StudioApp({ user }: { user: StudioUser }) {
           calibration: undefined,
           adjustments: undefined,
           edit: undefined,
+          outline: undefined,
         };
-        return { ...p, slabs: replacement ? p.slabs.map((s) => s.id === sid ? { ...s, ...next } : s) : [...p.slabs, next] };
+        return placeLoosePieces({ ...p, slabs: replacement ? p.slabs.map((s) => s.id === sid ? { ...s, ...next } : s) : [...p.slabs, next] });
       });
       replacePhoto.current = false;
       setSid(targetId);
       setPhotoMode("corners");
       setDialog("photo");
-      toast.success(
-        "Photo uploaded. Check the slab corners, then confirm its dimensions.",
+      toast.success(t("Photo uploaded. Check the slab corners, then confirm its dimensions."),
       );
     } catch (e) {
       toast.error(String(e));
@@ -567,8 +715,8 @@ function StudioApp({ user }: { user: StudioUser }) {
     }
   }
   /** Bake the editor settings into a corrected photo and use it for the slab. */
-  async function applyPhotoEdit(image: HTMLImageElement, settings: EditSettings) {
-    const target = slab;
+  async function applyPhotoEdit(image: HTMLImageElement, settings: EditSettings, frame?: SlabFrame) {
+    const target = { ...slab, ...(frame ? { w: frame.w, h: frame.h } : {}) };
     const source = target.edit?.source ?? target.image;
     try {
       const baked = await bakeEdit(image, settings, target.w / target.h);
@@ -585,6 +733,9 @@ function StudioApp({ user }: { user: StudioUser }) {
           s.id === target.id
             ? {
                 ...s,
+                w: target.w,
+                h: target.h,
+                outline: frame?.outline,
                 image: url,
                 photoWidth: baked.width,
                 photoHeight: baked.height,
@@ -597,7 +748,7 @@ function StudioApp({ user }: { user: StudioUser }) {
         ),
       }));
       setDialog("slab");
-      toast.success("Slab photo straightened and framed.");
+      toast.success(t("Slab photo straightened and framed."));
     } catch (e) {
       toast.error(String(e));
     }
@@ -627,40 +778,74 @@ function StudioApp({ user }: { user: StudioUser }) {
       x: assembly ? p.ax : p.x,
       y: assembly ? p.ay : p.y,
       recorded: false,
+      box: assembly ? assemblyBox : undefined,
     };
   }
-  /**
-   * Magnetic snap on the slab. Pieces snap to the edge trim, align with a
-   * neighbour's left/right (top/bottom) edge, or sit next to it with exactly
-   * `pieceGap` mm of space (4 mm, or the saw thickness if larger). A snapped
-   * axis keeps its exact value; a free axis rounds to a 5 mm grid.
-   */
-  function snapPosition(project: Project, moving: Piece, x: number, y: number) {
-    const slab = project.slabs.find((s) => s.id === moving.slab);
-    const grid = (v: number) => Math.max(0, Math.round(v / prefs.grid) * prefs.grid);
-    if (!slab || !prefs.snap) return { x: grid(x), y: grid(y) };
-    const f = footprint(moving),
-      gap = pieceGap(project),
-      threshold = prefs.snapDistance,
-      xs = [project.margin, slab.w - project.margin - f.w],
-      ys = [project.margin, slab.h - project.margin - f.h];
-    for (const other of project.pieces) {
-      if (other.id === moving.id || other.slab !== moving.slab) continue;
-      const o = footprint(other);
-      xs.push(other.x, other.x + o.w - f.w, other.x + o.w + gap, other.x - f.w - gap);
-      ys.push(other.y, other.y + o.h - f.h, other.y + o.h + gap, other.y - f.h - gap);
+  /** Assembly: the final place of a piece, next to its neighbours and never inside them. */
+  function settle(id: string, to: Partial<Piece>, hold: boolean, mmPerPixel = 0, project = current.current) {
+    const lines: Guide[] = [];
+    const place = placeInAssembly(project, id, to, hold ? { snap: prefs.snap ? magnetReach(prefs.snapDistance, mmPerPixel) : 0, grid: prefs.grid, guides: lines } : {});
+    if (hold) setGuides(lines.length ? { assembly: true, lines } : null);
+    return place;
+  }
+  function endDrag() {
+    const d = drag.current;
+    drag.current = null;
+    setGuides(null);
+    if (d?.assembly) historyUpdate((x) => x + 1); // the drawing area may change again
+    // Dropped outside the visible part of the slab layout: zoom out so it stays in sight.
+    if (d && !d.assembly && d.recorded && zoom <= 1) setZoom((z) => Math.min(z, fitZoom()));
+  }
+  /** Largest zoom (up to 100%) that shows the slab and all its pieces. */
+  function fitZoom() {
+    let z = 1;
+    const full = slabView(slab, 1);
+    for (const p of current.current.pieces) {
+      if (p.slab !== slab.id) continue;
+      const f = footprint(p);
+      const reachX = Math.max(Math.abs(p.x - slab.w / 2), Math.abs(p.x + f.w - slab.w / 2)) + 40,
+        reachY = Math.max(Math.abs(p.y - slab.h / 2), Math.abs(p.y + f.h - slab.h / 2)) + 40;
+      z = Math.min(z, full.w / 2 / reachX, full.h / 2 / reachY);
     }
-    const snap = (value: number, candidates: number[]) => {
-      let best = value,
-        distance = threshold;
-      for (const c of candidates)
-        if (c >= 0 && Math.abs(c - value) <= distance) {
-          best = c;
-          distance = Math.abs(c - value);
-        }
-      return distance < threshold || best !== value ? best : grid(value);
+    return Math.max(ZOOM_MIN, Math.floor(z * 100) / 100);
+  }
+  /**
+   * Magnetic snap on the slab: against the edge trim (also of a slanted or
+   * broken edge), or next to a neighbour with exactly `pieceGap` mm of space
+   * (4 mm, or the saw thickness if larger), and in line with its edges. A
+   * free direction follows the grid.
+   */
+  function snapPosition(project: Project, moving: Piece, x: number, y: number, hold: boolean, mmPerPixel: number) {
+    const slab = project.slabs.find((s) => s.id === moving.slab);
+    const grid = (v: number) => Math.round(v / prefs.grid) * prefs.grid;
+    const free = { x: grid(x), y: grid(y), lines: [] as Guide[] };
+    if (!slab) return free;
+    const f = footprint(moving);
+    // Pieces may wait anywhere around the slab, as far as the view zooms out.
+    x = Math.min(slab.w * 2.4 - f.w, Math.max(-slab.w * 1.4, x));
+    y = Math.min(slab.h * 2.4 - f.h, Math.max(-slab.h * 1.4, y));
+    if (!prefs.snap || !hold) return { ...free, x: grid(x), y: grid(y) };
+    const outline = outlineOnSlab({ ...moving, x, y }), gap = pieceGap(project);
+    const others = project.pieces.filter((o) => o.id !== moving.id && o.slab === moving.slab).map((o) => outlineOnSlab(o));
+    const m = magnet({
+      piece: outline,
+      others: others.map((poly) => ({ poly, touch: true, align: true })),
+      gap,
+      // Never pull a piece onto another one or closer than the saw needs.
+      free: (dx, dy) => hasRoom(outline.map((q) => ({ x: q.x + dx, y: q.y + dy })), others, gap),
+      inside: {
+        poly: slabOutline(slab) ?? [{ x: 0, y: 0 }, { x: slab.w, y: 0 }, { x: slab.w, y: slab.h }, { x: 0, y: slab.h }],
+        margin: project.margin,
+      },
+      reach: magnetReach(prefs.snapDistance, mmPerPixel),
+    });
+    const along = m.held.length === 1 ? m.held[0] : null;
+    const tidy = (v: number) => Math.round(v * 100) / 100;
+    return {
+      x: !m.held.length || (along && Math.abs(along.x) < 1e-9) ? grid(x) : tidy(x + m.dx),
+      y: !m.held.length || (along && Math.abs(along.y) < 1e-9) ? grid(y) : tidy(y + m.dy),
+      lines: m.guides,
     };
-    return { x: snap(x, xs), y: snap(y, ys) };
   }
   function move(e: React.PointerEvent<SVGElement>) {
     if (!drag.current) return;
@@ -668,12 +853,20 @@ function StudioApp({ user }: { user: StudioUser }) {
       q = point(e);
     const rawX = d.x + q.x - d.start.x,
       rawY = d.y + q.y - d.start.y;
-    let x = Math.max(0, Math.round(rawX / prefs.grid) * prefs.grid),
-      y = Math.max(0, Math.round(rawY / prefs.grid) * prefs.grid);
-    if (!d.assembly) {
+    const svg = e.currentTarget.ownerSVGElement ?? (e.currentTarget as SVGSVGElement),
+      mmPerPixel = 1 / (svg.getScreenCTM()?.a || 1);
+    let x = rawX,
+      y = rawY;
+    if (d.assembly) {
+      const to = settle(d.id, { ax: rawX, ay: rawY }, !e.altKey, mmPerPixel);
+      if (e.altKey) setGuides(null);
+      x = to.ax ?? rawX;
+      y = to.ay ?? rawY;
+    } else {
       const moving = current.current.pieces.find((p) => p.id === d.id);
       if (moving) {
-        const snapped = snapPosition(current.current, moving, rawX, rawY);
+        const snapped = snapPosition(current.current, moving, rawX, rawY, !e.altKey, mmPerPixel);
+        setGuides(snapped.lines.length ? { assembly: false, lines: snapped.lines } : null);
         x = snapped.x;
         y = snapped.y;
       }
@@ -717,13 +910,10 @@ function StudioApp({ user }: { user: StudioUser }) {
           ? {
               ...q,
               ...(assembly
-                ? {
-                    ax: Math.max(0, q.ax + dx * step),
-                    ay: Math.max(0, q.ay + dy * step),
-                  }
+                ? settle(q.id, { ax: q.ax + dx * step, ay: q.ay + dy * step }, false, 0, a)
                 : {
-                    x: Math.max(0, q.x + dx * step),
-                    y: Math.max(0, q.y + dy * step),
+                    x: Math.max(-20000, Math.min(50000, q.x + dx * step)),
+                    y: Math.max(-20000, Math.min(50000, q.y + dy * step)),
                   }),
             }
           : q,
@@ -731,7 +921,7 @@ function StudioApp({ user }: { user: StudioUser }) {
     }));
   }
   function download(data: Blob, name: string) {
-    if (blocked("Downloading")) return;
+    if (blocked(msg("Downloading"))) return;
     const u = URL.createObjectURL(data),
       a = document.createElement("a");
     a.href = u;
@@ -746,36 +936,36 @@ function StudioApp({ user }: { user: StudioUser }) {
       .toLowerCase() || "jeo-assembly";
   /** Backup file with the slab photos embedded, so it opens in any copy of the studio. */
   async function exportBackup() {
-    if (blocked("Downloading")) return;
-    const id = toast.loading("Preparing backup with slab photos…");
+    if (blocked(msg("Downloading"))) return;
+    const id = toast.loading(t("Preparing backup with slab photos…"));
     try {
       const { createBackup } = await import("@/lib/backup");
       const blob = await createBackup(current.current);
       download(blob, `${fileBase()}-backup.json`);
-      toast.success(`Backup downloaded (${(blob.size / 1e6).toFixed(1)} MB, photos included)`, { id });
+      toast.success(t("Backup downloaded ({mb} MB, photos included)", { mb: (blob.size / 1e6).toFixed(1) }), { id });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e), { id });
+      toast.error(t(e instanceof Error ? e.message : String(e)), { id });
     }
   }
   async function exportModel(format: ModelFormat) {
-    if (blocked("Downloading")) return;
-    const id = toast.loading(`Preparing 3D model (.${format})…`);
+    if (blocked(msg("Downloading"))) return;
+    const id = toast.loading(t("Preparing 3D model (.{format})…", { format }));
     try {
       const { exportAssembly } = await import("@/lib/export-3d");
       const blob = await exportAssembly(current.current, format);
       download(blob, `${fileBase()}.${format}`);
-      toast.success(`3D model downloaded (.${format}, ${(blob.size / 1e6).toFixed(1)} MB)`, { id });
+      toast.success(t("3D model downloaded (.{format}, {mb} MB)", { format, mb: (blob.size / 1e6).toFixed(1) }), { id });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e), { id });
+      toast.error(t(e instanceof Error ? e.message : String(e)), { id });
     }
   }
   async function exportSvg() {
-    if (blocked("Downloading")) return;
+    if (blocked(msg("Downloading"))) return;
     try {
       const root = document.getElementById(
         "assembly-svg",
       ) as unknown as SVGSVGElement;
-      if (!root) throw Error("Show the assembly preview first.");
+      if (!root) throw Error(msg("Show the assembly preview first."));
       const copy = root.cloneNode(true) as SVGSVGElement;
       copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
       copy.setAttribute("width", "1800");
@@ -783,12 +973,12 @@ function StudioApp({ user }: { user: StudioUser }) {
       const embedded = new Map<string, Promise<string>>();
       const embed = async (href: string) => {
         const response = await fetch(href);
-        if (!response.ok) throw Error("Could not include a slab image.");
+        if (!response.ok) throw Error(msg("Could not include a slab image."));
         const b = await response.blob();
         return new Promise<string>((resolve, reject) => {
           const r = new FileReader();
           r.onload = () => resolve(String(r.result));
-          r.onerror = () => reject(Error("Could not include a slab image."));
+          r.onerror = () => reject(Error(msg("Could not include a slab image.")));
           r.readAsDataURL(b);
         });
       };
@@ -891,14 +1081,14 @@ function StudioApp({ user }: { user: StudioUser }) {
     }
     if (draft && validProject(draft.project)) {
       const d = draft;
-      toast("Unsaved changes found", {
-        description: `“${d.project.name}” from ${new Date(d.at).toLocaleString()} was not saved.`,
+      toast(t("Unsaved changes found"), {
+        description: t("“{name}” from {date} was not saved.", { name: d.project.name, date: new Date(d.at).toLocaleString(locale(lang)) }),
         duration: Infinity,
         action: {
           label: "Restore",
           onClick: () => {
-            setPr(d.project);
-            setSid(d.project.slabs[0].id);
+            setPr({ ...d.project, id: d.project.id || crypto.randomUUID() });
+            setSid(d.project.slabs[0]?.id ?? "");
             setSelected(d.project.pieces[0]?.id || "");
             setSaved("dirty");
           },
@@ -916,7 +1106,7 @@ function StudioApp({ user }: { user: StudioUser }) {
         if (!validProject(p)) throw Error();
         if (savedNow.current !== "new") return; // something was changed meanwhile
         setPr(p);
-        setSid(p.slabs[0].id);
+        setSid(p.slabs[0]?.id ?? "");
         setSelected(p.pieces[0]?.id || "");
         setSaved("saved");
       })
@@ -941,8 +1131,7 @@ function StudioApp({ user }: { user: StudioUser }) {
       ctx.registerTool!(
         {
           name: "get_slab_layout",
-          description:
-            "Read current slab dimensions, pieces, and placement warnings.",
+          description: t("Read current slab dimensions, pieces, and placement warnings."),
           inputSchema: {
             type: "object",
             properties: {},
@@ -974,40 +1163,43 @@ function StudioApp({ user }: { user: StudioUser }) {
           </span>
           <div>
             <b>
-              JEO<span> STONE STUDIO</span>
+              JEO<span> {t("STONE STUDIO")}</span>
             </b>
-            <small>Slab planning & vein matching</small>
+            <small>{t("Slab planning & vein matching")}</small>
           </div>
         </div>
         <div className="topproject">
           <input
-            aria-label="Project name"
-            title="Project name"
+            aria-label={t("Project name")}
+            title={t("Project name")}
             value={pr.name}
             onChange={(e) => change((p) => ({ ...p, name: e.target.value.slice(0, 150) }))}
           />
           <span className={"save-status " + saved} role="status">
-            {autoSaving ? "Saving…" : saveLabels[saved]}
+            {autoSaving ? t("Saving…") : t(saveLabels[saved])}
           </span>
-          <button className="quiet" onClick={() => setDialog("help")}>
-            How it works <ArrowUpRight size={16} />
+          <button className="quiet help-link" title={t("How it works")} onClick={() => setDialog("help")}>
+            <CircleHelp size={16} /> <span>{t("How it works")}</span>
           </button>
         </div>
         <div className="topactions">
+          <a className="quiet" href="/office" title={t("Orders, customers, stock and prices")}>
+            <ClipboardList size={16} /> {t("Office")}
+          </a>
           <button
             className="quiet signout"
             title={
               user.mode === "web"
-                ? `Signed in as ${user.email} · ${user.plan === "trial" ? "trial" : user.plan + " plan"}, ${user.daysLeft} days left`
-                : `Licensed to ${user.email ?? "this computer"}${user.expiresAt ? " until " + new Date(user.expiresAt).toLocaleDateString() : ""}`
+                ? t("Signed in as {email} · {plan}, {days} days left", { email: user.email, plan: user.plan === "trial" ? t("trial") : user.plan, days: user.daysLeft })
+                : t("Licensed to {who}", { who: user.email ?? t("this computer") }) + (user.expiresAt ? " · " + t("until {date}", { date: new Date(user.expiresAt).toLocaleDateString(locale(lang)) }) : "")
             }
             onClick={async () => {
-              if (saved === "dirty" && !confirm("Sign out and discard unsaved changes?")) return;
+              if (saved === "dirty" && !confirm(t("Sign out and discard unsaved changes?"))) return;
               if (user.mode === "web") {
                 await fetch("/api/auth/logout", { method: "POST" });
                 window.location.href = "/";
               } else {
-                if (!confirm("Sign out of this computer? The licence activation is freed for another computer.")) return;
+                if (!confirm(t("Sign out of this computer? The licence activation is freed for another computer."))) return;
                 await fetch("/api/desktop/licence", {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
@@ -1017,26 +1209,26 @@ function StudioApp({ user }: { user: StudioUser }) {
               }
             }}
           >
-            <LogOut size={16} /> <span>Sign out</span>
+            <LogOut size={16} /> <span>{t("Sign out")}</span>
           </button>
           {user.mode === "web" && (
-            <a className="quiet account-link" href="/account" title="Account, licence and downloads">
-              <UserRound size={16} /> <span>Account</span>
+            <a className="quiet account-link" href="/account" title={t("Account, licence and downloads")}>
+              <UserRound size={16} /> <span>{t("Account")}</span>
             </a>
           )}
-          <button className="quiet settings-button" onClick={() => setDialog("settings")} title="Settings" aria-label="Settings">
+          <button className="quiet settings-button" onClick={() => setDialog("settings")} title={t("Settings")} aria-label={t("Settings")}>
             <SettingsIcon size={17} />
           </button>
           <button onClick={openProjects}>
-            <FolderOpen /> <span>Projects</span>
+            <FolderOpen /> <span>{t("Projects")}</span>
           </button>
-          <button onClick={() => !blocked("Exporting") && setDialog("export")}>
+          <button onClick={() => !blocked(msg("Exporting")) && setDialog("export")}>
             <Download />
-            <span>Export</span>
+            <span>{t("Export")}</span>
           </button>
           <button className="primary" onClick={save} disabled={busy}>
             <Save />
-            {busy ? "Working…" : "Save project"}
+            {busy ? t("Working…") : t("Save project")}
           </button>
         </div>
       </header>
@@ -1045,11 +1237,12 @@ function StudioApp({ user }: { user: StudioUser }) {
         <aside className="leftpanel">
           <div className="panelhead">
             <h2>
-              <Layers /> Slabs
+              <Layers /> {t("Slabs")}
             </h2>
             <span>{pr.slabs.length.toString().padStart(2, "0")}</span>
           </div>
           <div className="slablist">
+            {!hasSlab && <p className="empty">{t("No slab yet. Upload a photo of your slab, or take one from the stock.")}</p>}
             {pr.slabs.map((s, i) => (
               <div key={s.id} className="slabcard-wrap">
                 <button
@@ -1066,16 +1259,14 @@ function StudioApp({ user }: { user: StudioUser }) {
                     {s.w} × {s.h} × {s.thickness} mm
                   </small>
                 </button>
-                {pr.slabs.length > 1 && (
-                  <button
-                    className="slab-delete danger"
-                    title="Delete slab"
-                    aria-label={`Delete slab ${s.name}`}
-                    onClick={() => deleteSlab(s)}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                )}
+                <button
+                  className="slab-delete danger"
+                  title={t("Delete slab")}
+                  aria-label={t("Delete slab {name}", { name: s.name })}
+                  onClick={() => deleteSlab(s)}
+                >
+                  <Trash2 size={14} />
+                </button>
               </div>
             ))}
           </div>
@@ -1084,7 +1275,10 @@ function StudioApp({ user }: { user: StudioUser }) {
             disabled={busy}
             onClick={() => { replacePhoto.current = false; file.current?.click(); }}
           >
-            <Upload size={17} /> Upload slab photo
+            <Upload size={17} /> {t("Upload slab photo")}
+          </button>
+          <button className="upload" disabled={busy || limited} onClick={() => setDialog("stock")}>
+            <Layers size={17} /> {t("Slab from stock")}
           </button>
           <input
             ref={file}
@@ -1093,23 +1287,23 @@ function StudioApp({ user }: { user: StudioUser }) {
             hidden
             onChange={(e) => upload(e.target.files?.[0])}
           />
-          <p className="hint">Straight-on photo, cropped to the slab edges.</p>
-          <div className="statsbar side-stats" aria-label="Selected slab">
+          <p className="hint">{t("Straight-on photo, cropped to the slab edges.")}</p>
+          <div className="statsbar side-stats" aria-label={t("Selected slab")}>
             <div>
-              <small>Slab area</small>
+              <small>{t("Slab area")}</small>
               <b>
-                {((slab.w * slab.h) / 1e6).toFixed(2)} <em>m²</em>
+                {(hasSlab ? slabArea(slab) / 1e6 : 0).toFixed(2)} <em>m²</em>
               </b>
             </div>
             <div>
-              <small>Allocated area</small>
+              <small>{t("Allocated area")}</small>
               <b>
-                {((used * slab.w * slab.h) / 1e8).toFixed(2)} <em>m²</em>
+                {((used * slabArea(slab)) / 1e8).toFixed(2)} <em>m²</em>
               </b>
             </div>
             <div className="util">
               <small>
-                Slab utilization <b>{used.toFixed(1)}%</b>
+                {t("Slab utilization")} <b>{used.toFixed(1)}%</b>
               </small>
               <div>
                 <span style={{ width: Math.min(used, 100) + "%" }} />
@@ -1125,19 +1319,19 @@ function StudioApp({ user }: { user: StudioUser }) {
                 <Check size={18} />
               )}{" "}
               {warnings.length
-                ? `${warnings.length} issue${warnings.length > 1 ? "s" : ""} to check`
-                : "Placement checks passed"}
+                ? t("Issues to check: {n}", { n: warnings.length })
+                : t("Placement checks passed")}
             </button>
           </div>
           <div className="panelhead pieceheading">
-            <h2>Pieces</h2>
-            <button aria-label="Add piece" title="Add piece" onClick={addPiece}>
+            <h2>{t("Pieces")}</h2>
+            <button aria-label={t("Add piece")} title={t("Add piece")} onClick={addPiece}>
               <Plus size={18} />
             </button>
           </div>
           <div className="piecelist">
             {!pr.pieces.length && (
-              <p className="empty">No pieces yet. Add one to start planning.</p>
+              <p className="empty">{t("No pieces yet. Add one to start planning.")}</p>
             )}
             {pr.pieces.map((p, i) => (
               <button
@@ -1164,34 +1358,34 @@ function StudioApp({ user }: { user: StudioUser }) {
             ))}
           </div>
           <button className="textbutton" onClick={addPiece}>
-            <Plus size={16} /> Add piece
+            <Plus size={16} /> {t("Add piece")}
           </button>
           <div className="sidebarfoot">
-            JEO STONE STUDIO <span>Planning studio · build {BUILD.date} · {BUILD.commit}</span>
+            JEO STONE STUDIO <span>{t("Planning studio · build {build}", { build: BUILD.date + " · " + BUILD.commit })}</span>
           </div>
         </aside>
         <section className="workspace">
           <div className="toolbar">
             <Tabs value={view} onValueChange={setView}>
               <TabsList>
-                <TabsTrigger value="pieces">1 · Pieces</TabsTrigger>
-                <TabsTrigger value="slab">2 · Slab layout</TabsTrigger>
-                <TabsTrigger value="assembly">3 · Assembly</TabsTrigger>
-                <TabsTrigger value="split">Split view</TabsTrigger>
+                <TabsTrigger value="pieces">{t("1 · Pieces")}</TabsTrigger>
+                <TabsTrigger value="slab">{t("2 · Slab layout")}</TabsTrigger>
+                <TabsTrigger value="assembly">{t("3 · Assembly")}</TabsTrigger>
+                <TabsTrigger value="split">{t("Split view")}</TabsTrigger>
               </TabsList>
             </Tabs>
             <div className="toolicons">
               <button
-                aria-label="Undo"
-                title="Undo (Ctrl+Z)"
+                aria-label={t("Undo")}
+                title={t("Undo (Ctrl+Z)")}
                 disabled={!past.current.length}
                 onClick={() => undo()}
               >
                 <Undo2 />
               </button>
               <button
-                aria-label="Redo"
-                title="Redo (Ctrl+Shift+Z)"
+                aria-label={t("Redo")}
+                title={t("Redo (Ctrl+Shift+Z)")}
                 disabled={!future.current.length}
                 onClick={() => undo(true)}
               >
@@ -1201,8 +1395,8 @@ function StudioApp({ user }: { user: StudioUser }) {
               <>
               <i />
               <button
-                title="Zoom out"
-                aria-label="Zoom out"
+                title={t("Zoom out")}
+                aria-label={t("Zoom out")}
                 disabled={zoom <= ZOOM_MIN}
                 onClick={() => setZoom((z) => Math.max(ZOOM_MIN, z - ZOOM_STEP))}
               >
@@ -1210,24 +1404,24 @@ function StudioApp({ user }: { user: StudioUser }) {
               </button>
               <button
                 className="zoom-readout"
-                title="Reset zoom to 100%"
-                aria-label={"Zoom " + Math.round(zoom * 100) + "%, reset"}
+                title={t("Reset zoom to 100%")}
+                aria-label={Math.round(zoom * 100) + "% · " + t("Reset zoom to 100%")}
                 onClick={() => setZoom(1)}
               >
                 {Math.round(zoom * 100)}%
               </button>
               <button
-                title="Zoom in"
-                aria-label="Zoom in"
+                title={t("Zoom in")}
+                aria-label={t("Zoom in")}
                 disabled={zoom >= ZOOM_MAX}
                 onClick={() => setZoom((z) => Math.min(ZOOM_MAX, z + ZOOM_STEP))}
               >
                 <ZoomIn />
               </button>
               <button
-                title="Fit view"
-                aria-label="Fit view"
-                onClick={() => setZoom(1)}
+                title={t("Fit view")}
+                aria-label={t("Fit view")}
+                onClick={() => setZoom(view === "assembly" ? 1 : fitZoom())}
               >
                 <Maximize2 />
               </button>
@@ -1255,6 +1449,7 @@ function StudioApp({ user }: { user: StudioUser }) {
                 setDialog("shape");
               }}
               onScan={() => setDialog("scan")}
+              onImportDxf={() => setDialog("dxf")}
               onEditOpenings={(p) => {
                 setSelected(p.id);
                 setSid(p.slab);
@@ -1282,66 +1477,84 @@ function StudioApp({ user }: { user: StudioUser }) {
               <section className="canvaspanel">
                 <div className="canvashead">
                   <h2>
-                    <span className="sectionno">02</span> Slab layout
+                    <span className="sectionno">02</span> {t("Slab layout")}
                   </h2>
-                  <div className="canvashead-actions">
+                  <div className="canvashead-actions" hidden={!hasSlab}>
                     <button
                       className="quiet"
-                      title={`Place every piece on the slabs automatically (largest first, ${pieceGap(pr)} mm apart)`}
+                      title={t("Place every piece on the slabs automatically (largest first, {mm} mm apart)", { mm: pieceGap(pr) })}
                       onClick={() => arrange(false)}
                     >
-                      <LayoutGrid size={15} /> Auto-arrange
+                      <LayoutGrid size={15} /> {t("Auto-arrange")}
                     </button>
                     <button
                       className="quiet"
-                      title="Move only pieces that overlap, overhang or hit a defect"
+                      title={t("Move only pieces that overlap, overhang or hit a defect")}
                       disabled={!warnings.some((w) => w.kind === "placement")}
                       onClick={() => arrange(true)}
                     >
-                      <Wand2 size={15} /> Fix problems
+                      <Wand2 size={15} /> {t("Fix problems")}
                     </button>
                     <button className="quiet" onClick={() => setDialog("slab")}>
-                      <SlidersHorizontal size={15} /> Slab settings
+                      <SlidersHorizontal size={15} /> {t("Slab settings")}
                     </button>
                   </div>
                 </div>
-                <ZoomBoard zoom={zoom}>
+                {!hasSlab ? (
+                  <div className="slab-empty">
+                    <p>{t("No slab yet. Upload a photo of your slab, or take one from the stock.")}</p>
+                    <div>
+                      <button className="primary" disabled={busy} onClick={() => { replacePhoto.current = false; file.current?.click(); }}>
+                        <Upload size={17} /> {t("Upload slab photo")}
+                      </button>
+                      <button disabled={busy || limited} onClick={() => setDialog("stock")}>
+                        <Layers size={17} /> {t("Slab from stock")}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                <>
+                <ZoomBoard zoom={Math.max(1, zoom)}>
                   <SlabCanvas
                     svgRef={slabSvg}
                     project={pr}
                     slab={slab}
                     slabImage={slabImage}
+                    zoom={zoom}
                     pieces={slabPieces}
                     selected={selected}
                     warnings={warnings}
                     showLabels={showLabels}
+                    guides={guides && !guides.assembly ? guides.lines : undefined}
                     onPieceDown={start}
                     onPieceMove={move}
-                    onPieceUp={() => (drag.current = null)}
+                    onPieceUp={endDrag}
                     onPieceKey={keys}
                   />
                 </ZoomBoard>
                 <div className="canvascaption">
                   <span>
-                    <Move size={14} /> Drag a piece to explore the veins ·
-                    magnetic snap leaves {pieceGap(pr)} mm between pieces
+                    <Move size={14} /> {t("Drag a piece to explore the veins ·")}{" "}
+                    {t("the magnet leaves {gap} mm between pieces, Alt switches it off", { gap: pieceGap(pr) })}
                   </span>
                   <span>
                     {slab.w} × {slab.h} mm
                   </span>
                 </div>
+                </>
+                )}
               </section>
             )}
             {view !== "slab" && (
               <section className="canvaspanel assemblypanel">
                 <div className="canvashead">
                   <h2>
-                    <span className="sectionno">03</span> Assembly preview
+                    <span className="sectionno">03</span> {t("Assembly preview")}
                   </h2>
                   <div
                     className="assembly-view-toggle"
                     role="group"
-                    aria-label="Assembly view"
+                    aria-label={t("Assembly view")}
                   >
                     <button
                       aria-pressed={!assembly3d}
@@ -1357,11 +1570,11 @@ function StudioApp({ user }: { user: StudioUser }) {
                     </button>
                     <button
                       className="assembly-download"
-                      title="Download 3D model (.glb)"
-                      aria-label="Download 3D model"
+                      title={t("Download 3D model (.glb)")}
+                      aria-label={t("Download 3D model")}
                       onClick={() => exportModel("glb")}
                     >
-                      <Download size={14} /> 3D file
+                      <Download size={14} /> {t("3D file")}
                     </button>
                   </div>
                 </div>
@@ -1370,6 +1583,9 @@ function StudioApp({ user }: { user: StudioUser }) {
                     project={pr}
                     selected={selected}
                     onMoveStart={checkpoint}
+                    settle={settle}
+                    guides={guides?.assembly ? guides.lines : undefined}
+                    onMoveEnd={() => setGuides(null)}
                     onTransform={(id, values) =>
                       change(
                         (p) => ({
@@ -1400,40 +1616,48 @@ function StudioApp({ user }: { user: StudioUser }) {
                   />
                 )}
                 <div className="assembly-2d" hidden={assembly3d}>
-                  <ZoomBoard zoom={zoom} className="assemblyboard">
+                  <ZoomBoard zoom={Math.max(1, zoom)} className="assemblyboard">
                     <svg
                       id="assembly-svg"
                       className="assembly-svg"
-                      viewBox={`${assemblyMinX - 80} ${assemblyMinY - 80} ${aw + 160} ${ah + 160}`}
+                      viewBox={assemblyBox}
                       role="img"
-                      aria-label="Assembly preview. Drag pieces to position the finished layout."
+                      aria-label={t("Assembly preview. Drag pieces to position the finished layout.")}
                     >
                       <rect
-                        x={assemblyMinX - 80}
-                        y={assemblyMinY - 80}
-                        width={aw + 160}
-                        height={ah + 160}
+                        x={assemblyMinX - 50000}
+                        y={assemblyMinY - 50000}
+                        width={aw + 100000}
+                        height={ah + 100000}
                         fill="#151b1f"
                       />
                       {pr.pieces.map((p, i) => {
-                        const s = pr.slabs.find((s) => s.id === p.slab)!,
+                        const s = pr.slabs.find((s) => s.id === p.slab) ?? NO_SLAB,
                           outlinePath = pathD(pieceOutline(p)),
                           holePath = pieceHoles(p).map(pathD).join(""),
-                          img = slabImageRect(s);
+                          img = slabImageRect(s),
+                          // Standing or tilted: drawn as it stands on the floor, where the magnet holds it.
+                          floor = tiltedFloor(pr, p);
                         return (
                           <g
                             key={p.id}
-                            transform={`translate(${p.ax} ${p.ay}) rotate(${p.rz ?? 0})`}
+                            transform={floor ? undefined : `translate(${p.ax} ${p.ay}) rotate(${p.rz ?? 0})`}
                             tabIndex={0}
                             role="button"
-                            aria-label={p.name + " assembly position"}
+                            aria-label={t("{name} assembly position", { name: p.name })}
                             onPointerDown={(e) => start(e, p, true)}
                             onPointerMove={move}
-                            onPointerUp={() => (drag.current = null)}
-                            onPointerCancel={() => (drag.current = null)}
+                            onPointerUp={endDrag}
+                            onPointerCancel={endDrag}
                             onKeyDown={(e) => keys(e, p, true)}
                             className="draggable"
                           >
+                            {floor ? (
+                              <>
+                                <path d={pathD(floor)} fill="transparent" stroke="transparent" strokeWidth={60} />
+                                <path d={pathD(floor)} fill={p.color} fillOpacity={0.45} stroke={selected === p.id ? p.color : "#9aa5a5"} strokeWidth={selected === p.id ? 6 : 3} />
+                              </>
+                            ) : (<>
                             <defs>
                               <clipPath id={"clip-" + p.id}>
                                 <path
@@ -1444,7 +1668,7 @@ function StudioApp({ user }: { user: StudioUser }) {
                             </defs>
                             <g clipPath={`url(#clip-${p.id})`}>
                               <rect width={p.w} height={p.h} fill="#42474b" />
-                              <image
+                              {s.image && <image
                                 href={s.image}
                                 x={img.x}
                                 y={img.y}
@@ -1460,7 +1684,7 @@ function StudioApp({ user }: { user: StudioUser }) {
                                     ? `matrix(${-a} ${-b} ${cc} ${d} ${a * s.w + e} ${b * s.w + f})`
                                     : `matrix(${a} ${b} ${cc} ${d} ${e} ${f})`;
                                 })()}
-                              />
+                              />}
                             </g>
                             <path
                               d={outlinePath + holePath}
@@ -1468,8 +1692,9 @@ function StudioApp({ user }: { user: StudioUser }) {
                               stroke={selected === p.id ? p.color : "#727777"}
                               strokeWidth={selected === p.id ? 6 : 2}
                             />
+                            </>)}
                             {showLabels && (
-                              <g>
+                              <g transform={floor ? `translate(${Math.min(...floor.map((q) => q.x))} ${Math.min(...floor.map((q) => q.y))})` : undefined}>
                                 <rect
                                   x={12}
                                   y={12}
@@ -1486,21 +1711,22 @@ function StudioApp({ user }: { user: StudioUser }) {
                           </g>
                         );
                       })}
+                      {guides?.assembly && <GuideLines lines={guides.lines} />}
                     </svg>
                   </ZoomBoard>
                 </div>
                 <div className="canvascaption">
                   <span>
                     {assembly3d
-                      ? "Move pieces or orbit using the controls above"
-                      : "Drag to arrange the finished pieces"}
+                      ? t("Move pieces or orbit using the controls above")
+                      : t("Drag to arrange the finished pieces, they snap together. Alt switches the magnet off.")}
                   </span>
                   {!assembly3d && (
                     <button
                       className="quiet"
                       onClick={() => setShowLabels((v) => !v)}
                     >
-                      {showLabels ? "Hide labels" : "Show labels"}
+                      {showLabels ? t("Hide labels") : t("Show labels")}
                     </button>
                   )}
                 </div>
@@ -1518,20 +1744,20 @@ function StudioApp({ user }: { user: StudioUser }) {
                     change(
                       (p) => ({
                         ...p,
-                        pieces: p.pieces.map((q) => (q.id === id ? { ...q, ...applyDelta(q, delta) } : q)),
+                        pieces: p.pieces.map((q) => (q.id === id ? { ...q, ...settle(id, applyDelta(q, delta), false, 0, p) } : q)),
                       }),
                       false,
                     )
                   }
-                  onReset={(id) => patchPiece(id, { rx: 0, ry: 0, rz: 0 })}
+                  onReset={(id) => patchPiece(id, settle(id, { rx: 0, ry: 0, rz: 0 }, false))}
                 />
               </section>
             )}
           </div>
           <p className="workspace-note">
-            {slab.image === "/demo-slab.png"
-              ? "Illustrative demo texture. Upload your actual slab before planning a job."
-              : "Photo mapped to your entered dimensions. Confirm scale and measurements before cutting."}
+            {!hasSlab ? "" : slab.image === "/demo-slab.png"
+              ? t("Illustrative demo texture. Upload your actual slab before planning a job.")
+              : t("Photo mapped to your entered dimensions. Confirm scale and measurements before cutting.")}
           </p>
           </>
           )}
@@ -1553,17 +1779,17 @@ function StudioApp({ user }: { user: StudioUser }) {
           className={
             "studio-dialog" +
             (dialog === "photo" ? " photo-dialog" : "") +
-            (dialog === "shape" || dialog === "scan" || dialog === "quote" || dialog === "settings" ? " wide-dialog" : "")
+            (dialog === "shape" || dialog === "scan" || dialog === "dxf" || dialog === "quote" || dialog === "settings" ? " wide-dialog" : "")
           }
         >
-          <DialogTitle>{dialog && dialogCopy[dialog].title}</DialogTitle>
+          <DialogTitle>{dialog && t(dialogCopy[dialog].title)}</DialogTitle>
           <DialogDescription>
-            {dialog && dialogCopy[dialog].description}
+            {dialog && t(dialogCopy[dialog].description)}
           </DialogDescription>
           {dialog === "slab" && (
             <>
               <label className="field">
-                <span>Slab name</span>
+                <span>{t("Slab name")}</span>
                 <input
                   value={slab.name}
                   onChange={(e) =>
@@ -1587,7 +1813,7 @@ function StudioApp({ user }: { user: StudioUser }) {
                     }))
                   }
                 />
-                <FlipHorizontal2 size={15} /> Book-matched slab: show the photo mirrored
+                <FlipHorizontal2 size={15} /> {t("Book-matched slab: show the photo mirrored")}
               </label>
               <div className="twocol">
                 {(["w", "h", "thickness"] as const).map((key, i) => (
@@ -1612,11 +1838,11 @@ function StudioApp({ user }: { user: StudioUser }) {
                   <img src={slab.image} alt={slab.name} className={slab.mirror ? "mirrored" : undefined} />
                 </div>
                 <div>
-                  <b>Slab photo</b>
+                  <b>{t("Slab photo")}</b>
                   <p className="hint">
                     {slab.edit
-                      ? `Straighten ${slab.edit.straighten.toFixed(1)}° · vertical ${slab.edit.vertical.toFixed(1)}° · horizontal ${slab.edit.horizontal.toFixed(1)}°`
-                      : "Straighten the photo, fix perspective and frame the slab edges."}
+                      ? t("Straighten {a}° · vertical {v}° · horizontal {h}°", { a: slab.edit.straighten.toFixed(1), v: slab.edit.vertical.toFixed(1), h: slab.edit.horizontal.toFixed(1) })
+                      : t("Straighten the photo, fix perspective and frame the slab edges.")}
                   </p>
                   <button
                     className="primary"
@@ -1625,11 +1851,11 @@ function StudioApp({ user }: { user: StudioUser }) {
                       setDialog("photo");
                     }}
                   >
-                    <Crop size={16} /> Adjust photo
+                    <Crop size={16} /> {t("Adjust photo")}
                   </button>
                 </div>
               </div>
-              <h3>Paint slab defects</h3>
+              <h3>{t("Paint slab defects")}</h3>
               <DefectPainter
                 slab={slab}
                 crop={photoCrop}
@@ -1639,37 +1865,30 @@ function StudioApp({ user }: { user: StudioUser }) {
               <div className="calibration-card">
                 <div className="row-between">
                   <div>
-                    <b>Photo calibration</b>
-                    <p className="hint">The entered slab dimensions map the photo to real millimetres.</p>
+                    <b>{t("Photo calibration")}</b>
+                    <p className="hint">{t("The entered slab dimensions map the photo to real millimetres.")}</p>
                   </div>
-                  <button className="quiet" onClick={() => { replacePhoto.current = true; file.current?.click(); }}>Replace photo</button>
+                  <button className="quiet" onClick={() => { replacePhoto.current = true; file.current?.click(); }}>{t("Replace photo")}</button>
                 </div>
                 {slab.photoWidth && slab.photoHeight ? (
-                  <p className="hint">Source image: {slab.photoWidth} × {slab.photoHeight} px · calibrated scale: {(slab.w / slab.photoWidth).toFixed(3)} mm/px</p>
+                  <p className="hint">{t("Source image: {size} px · calibrated scale: {scale} mm/px", { size: slab.photoWidth + " × " + slab.photoHeight, scale: (slab.w / slab.photoWidth).toFixed(3) })}</p>
                 ) : (
-                  <p className="hint">Upload a straight-on photo, then enter the measured width and height above.</p>
+                  <p className="hint">{t("Upload a straight-on photo, then enter the measured width and height above.")}</p>
                 )}
               </div>
               <p className="hint">
-                For accurate matching, photograph the whole slab. Use Adjust
-                photo to straighten it and line the frame up with the slab
-                edges, then confirm the measured width and height.
+                {t("For accurate matching, photograph the whole slab. Use Adjust photo to straighten it and line the frame up with the slab edges, then confirm the measured width and height.")}
               </p>
               <div className="dialog-actions">
                 <button
                   className="danger"
-                  disabled={pr.slabs.length <= 1}
-                  title={
-                    pr.slabs.length <= 1
-                      ? "A project needs at least one slab"
-                      : "Delete this slab"
-                  }
+                  title={t("Delete this slab")}
                   onClick={() => deleteSlab(slab)}
                 >
-                  <Trash2 size={16} /> Delete slab
+                  <Trash2 size={16} /> {t("Delete slab")}
                 </button>
                 <button className="primary" onClick={() => setDialog("")}>
-                  Apply dimensions
+                  {t("Apply dimensions")}
                 </button>
               </div>
             </>
@@ -1682,7 +1901,7 @@ function StudioApp({ user }: { user: StudioUser }) {
               onApply={(values) => {
                 patch(values);
                 setDialog("");
-                toast.success(`Shape updated: ${SHAPE_LABEL[values.shape?.kind ?? "rect"]}`);
+                toast.success(t("Shape updated: {shape}", { shape: t(SHAPE_LABEL[values.shape?.kind ?? "rect"]) }));
               }}
             />
           )}
@@ -1700,7 +1919,7 @@ function StudioApp({ user }: { user: StudioUser }) {
               <div className="dialog-actions">
                 <span />
                 <button className="primary" onClick={() => setDialog("")}>
-                  Done
+                  {t("Done")}
                 </button>
               </div>
             </>
@@ -1715,10 +1934,20 @@ function StudioApp({ user }: { user: StudioUser }) {
               <div className="dialog-actions">
                 <span />
                 <button className="primary" onClick={() => setDialog("")}>
-                  Done
+                  {t("Done")}
                 </button>
               </div>
             </>
+          )}
+          {dialog === "share" && (
+            <SharePanel
+              projectId={saved === "new" ? "" : pr.id}
+              projectName={pr.name}
+              hasPieces={pr.pieces.length > 0}
+              dirty={saved !== "saved"}
+              saveCurrent={save}
+              notify={(kind, text) => (kind === "success" ? toast.success(text) : toast.error(t(text)))}
+            />
           )}
           {dialog === "quote" && (
             <QuotePanel
@@ -1727,21 +1956,54 @@ function StudioApp({ user }: { user: StudioUser }) {
               onPrint={async () => {
                 const { reportHtml, printHtml } = await import("@/lib/print-report");
                 const { DEFAULT_PRICING } = await import("@/lib/production");
-                printHtml(reportHtml(current.current, { quote: { ...DEFAULT_PRICING, ...current.current.pricing } }));
+                printHtml(reportHtml(current.current, { t, lang, quote: { ...DEFAULT_PRICING, ...current.current.pricing } }));
               }}
+              onCustomerPdf={async () => {
+                const [{ customerQuoteHtml }, { printHtml }, { loadCompany }, { DEFAULT_PRICING }] = await Promise.all([
+                  import("@/lib/customer-quote"),
+                  import("@/lib/print-report"),
+                  import("@/lib/company"),
+                  import("@/lib/production"),
+                ]);
+                const p = current.current;
+                // When the project is shared, the quote carries the link and the customer's language.
+                const share = p.id
+                  ? ((await fetch("/api/share?projectId=" + encodeURIComponent(p.id))
+                      .then((r) => (r.ok ? (r.json() as Promise<{ share?: unknown }>) : null))
+                      .then((d) => d?.share ?? null)
+                      .catch(() => null)) as { url: string; lang?: string } | null)
+                  : null;
+                const shareLang = share?.lang;
+                if (isLang(shareLang)) await loadLang(shareLang);
+                printHtml(
+                  customerQuoteHtml(p, {
+                    lang: isLang(shareLang) ? shareLang : lang,
+                    company: loadCompany(),
+                    pricing: { ...DEFAULT_PRICING, ...p.pricing },
+                    shareUrl: share?.url,
+                  }),
+                );
+              }}
+              onSend={() => setDialog("share")}
             />
           )}
           {dialog === "scan" && (
             <ShapeScanner multiple onCancel={() => setDialog("")} onUse={addScannedPieces} />
           )}
+          {dialog === "stock" && (
+            <StockPicker usedIds={pr.slabs.flatMap((s) => (s.stockId ? [s.stockId] : []))} onCancel={() => setDialog("")} onPick={addStockSlab} />
+          )}
+          {dialog === "dxf" && (
+            <DxfImporter onCancel={() => setDialog("")} onUse={addImportedPieces} />
+          )}
           {dialog === "photo" && (
             <>
-              <div className="photo-modes" role="tablist" aria-label="Correction">
+              <div className="photo-modes" role="tablist" aria-label={t("Correction")}>
                 <button role="tab" aria-selected={photoMode === "corners"} onClick={() => setPhotoMode("corners")}>
-                  Corners (perspective)
+                  {t("Corners (perspective)")}
                 </button>
                 <button role="tab" aria-selected={photoMode === "dials"} onClick={() => setPhotoMode("dials")}>
-                  Straighten &amp; crop
+                  {t("Straighten & crop")}
                 </button>
               </div>
               {photoMode === "corners" ? (
@@ -1749,7 +2011,12 @@ function StudioApp({ user }: { user: StudioUser }) {
                   key={"q" + slab.id + (slab.edit?.source ?? slab.image)}
                   src={slab.edit?.source ?? slab.image}
                   initialQuad={slab.edit?.quad}
-                  slabAspect={slab.w / slab.h}
+                  initialOutline={slab.outline}
+                  initialSquare={slab.edit?.square}
+                  width={slab.w}
+                  height={slab.h}
+                  // A just uploaded photo still has the stand-in size.
+                  measured={!!slab.edit || !!slab.stockId || slab.w !== 3200 || slab.h !== 2000}
                   onCancel={() => setDialog("slab")}
                   onApply={applyPhotoEdit}
                 />
@@ -1782,89 +2049,87 @@ function StudioApp({ user }: { user: StudioUser }) {
                   ))
                 ) : (
                   <p className="hint">
-                    No saved projects loaded. Save your workspace to keep it
-                    here.
+                    {t("No saved projects loaded. Save your workspace to keep it here.")}
                   </p>
                 )}
               </div>
               <SyncPanel
                 saveCurrent={save}
                 onDownloaded={(id) => load(id)}
-                notify={(kind, text) => (kind === "success" ? toast.success(text) : toast.error(text))}
+                notify={(kind, text) => (kind === "success" ? toast.success(text) : toast.error(t(text)))}
               />
-              <button
-                onClick={() => {
-                  if (
-                    saved === "dirty" &&
-                    !confirm("Discard unsaved changes and start a new project?")
-                  )
-                    return;
-                  checkpoint();
-                  // Same slab, defect marks, saw settings and prices as the default project.
-                  const p = defaultProject();
-                  p.name = "Untitled project";
-                  p.pieces = [];
-                  // Cutting rules chosen in Settings → "Use for new projects".
-                  const { kerf, margin, ...cut } = prefs.newProject;
-                  Object.assign(p, { kerf, margin, cut });
-                  setPr(p);
-                  setSid(p.slabs[0].id);
-                  setSelected("");
-                  setSaved("new");
-                  setDialog("");
-                }}
-              >
-                <Plus /> New project
+              <button onClick={() => setDialog("new")}>
+                <Plus /> {t("New project")}
               </button>
             </>
+          )}
+          {dialog === "new" && (
+            <form
+              className="new-project"
+              onSubmit={(e) => {
+                e.preventDefault();
+                startProject(String(new FormData(e.currentTarget).get("name") ?? ""));
+              }}
+            >
+              <label className="field">
+                <span>{t("Project name")}</span>
+                <input name="name" autoFocus maxLength={150} autoComplete="off" placeholder={t("e.g. Kitchen Smith")} />
+              </label>
+              <div className="dialog-actions">
+                <button type="button" onClick={() => setDialog("projects")}>
+                  {t("Cancel")}
+                </button>
+                <button className="primary">
+                  <Plus /> {t("Create project")}
+                </button>
+              </div>
+            </form>
           )}
           {dialog === "export" && (
             <div className="exportactions">
               <button onClick={exportBackup}>
-                <Download /> Download project backup
+                <Download /> {t("Download project backup")}
               </button>
               <button onClick={() => jsonFile.current?.click()}>
-                <Upload /> Open project backup
+                <Upload /> {t("Open project backup")}
               </button>
               <button
                 onClick={async () => {
                   const { reportHtml, printHtml } = await import("@/lib/print-report");
-                  printHtml(reportHtml(current.current));
+                  printHtml(reportHtml(current.current, { t, lang }));
                 }}
               >
-                <Printer /> Print cut list / Save PDF
+                <Printer /> {t("Print cut list / Save PDF")}
               </button>
               <button
                 onClick={async () => {
                   const { projectDxf } = await import("@/lib/production");
                   download(new Blob([projectDxf(current.current)], { type: "application/dxf" }), `${fileBase()}.dxf`);
-                  toast.success("DXF downloaded (millimetres; layers CUT, OPENING, MITRE, SLAB)");
+                  toast.success(t("DXF downloaded (millimetres; layers CUT, OPENING, MITRE, SLAB)"));
                 }}
               >
-                <Download /> Download DXF for CNC / saw
+                <Download /> {t("Download DXF for CNC / saw")}
               </button>
               <button onClick={() => setDialog("quote")}>
-                <Receipt /> Quote…
+                <Receipt /> {t("Quote…")}
+              </button>
+              <button className="primary" onClick={() => setDialog("share")}>
+                <Link2 /> {t("Customer approval link…")}
               </button>
               <button onClick={() => exportModel("glb")}>
-                <Box /> Download 3D model (.glb)
+                <Box /> {t("Download 3D model (.glb)")}
               </button>
               <button onClick={() => exportModel("usdz")}>
-                <Box /> Download 3D model for iPhone AR (.usdz)
+                <Box /> {t("Download 3D model for iPhone AR (.usdz)")}
               </button>
               <button onClick={exportSvg}>
-                <ScanLine /> Download assembly SVG
+                <ScanLine /> {t("Download assembly SVG")}
               </button>
               <button onClick={() => window.print()}>
-                <Download /> Print layout / Save PDF
+                <Download /> {t("Print layout / Save PDF")}
               </button>
               <p className="hint">
-                Backups include the slab photos, so they open on the website and
-                in the desktop app. 3D models
-                are in metres with the slab texture; .glb opens in Windows 3D
-                Viewer, Blender and SketchUp, .usdz in AR on iPhone and iPad.
-                Planning layouts only; not machine-ready cutting files. Review
-                dimensions and allowances with your operator.
+                {t("Backups include the slab photos, so they open on the website and in the desktop app. 3D models are in metres with the slab texture; .glb opens in Windows 3D Viewer, Blender and SketchUp, .usdz in AR on iPhone and iPad. Planning layouts only; not machine-ready cutting files. Review dimensions and allowances with your operator.")}
               </p>
             </div>
           )}
@@ -1886,26 +2151,26 @@ function StudioApp({ user }: { user: StudioUser }) {
           const f = e.target.files?.[0];
           if (jsonFile.current) jsonFile.current.value = "";
           if (!f) return;
-          if (saved === "dirty" && !confirm("Replace unsaved changes with this backup?")) return;
-          const id = toast.loading("Opening backup and restoring slab photos…");
+          if (saved === "dirty" && !confirm(t("Replace unsaved changes with this backup?"))) return;
+          const id = toast.loading(t("Opening backup and restoring slab photos…"));
           try {
             const { restoreBackup } = await import("@/lib/backup");
             const { project: p, missing } = await restoreBackup(await f.text());
             checkpoint();
-            setPr(p);
-            setSid(p.slabs[0].id);
+            setPr({ ...p, id: crypto.randomUUID() }); // a copy: never replaces the project it was made from
+            setSid(p.slabs[0]?.id ?? "");
             setSelected(p.pieces[0]?.id || "");
             setSaved("dirty");
             setDialog("");
             if (missing.length)
-              toast.warning("Backup opened, but some slab photos are missing", {
+              toast.warning(t("Backup opened, but some slab photos are missing"), {
                 id,
                 duration: 12000,
-                description: `${missing.join(", ")}: this backup was made before photos were included. Export the backup again from the copy that has the photos, or use Replace photo in Slab settings.`,
+                description: `${missing.join(", ")}: ${t("this backup was made before photos were included. Export the backup again from the copy that has the photos, or use Replace photo in Slab settings.")}`,
               });
-            else toast.success("Backup opened with its slab photos", { id });
+            else toast.success(t("Backup opened with its slab photos"), { id });
           } catch (err) {
-            toast.error(err instanceof Error ? err.message : String(err), { id });
+            toast.error(t(err instanceof Error ? err.message : String(err)), { id });
           }
         }}
       />

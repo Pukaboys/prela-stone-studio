@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { Piece } from "@/lib/model";
 
+import { msg, useT } from "@/lib/i18n";
 type Delta = Partial<Record<"ax" | "ay" | "az" | "rx" | "ry" | "rz", number>>;
 
 const MOVE_STEPS = [1, 10, 50, 100];
@@ -30,8 +31,8 @@ const wrap = (a: number) => {
 
 export function applyDelta(p: Piece, d: Delta): Partial<Piece> {
   const out: Partial<Piece> = {};
-  if (d.ax) out.ax = Math.min(50000, Math.max(0, p.ax + d.ax));
-  if (d.ay) out.ay = Math.min(50000, Math.max(0, p.ay + d.ay));
+  if (d.ax) out.ax = Math.min(50000, Math.max(-20000, p.ax + d.ax));
+  if (d.ay) out.ay = Math.min(50000, Math.max(-20000, p.ay + d.ay));
   if (d.az) out.az = Math.min(50000, Math.max(0, (p.az ?? 0) + d.az));
   if (d.rx) out.rx = wrap((p.rx ?? 0) + d.rx);
   if (d.ry) out.ry = wrap((p.ry ?? 0) + d.ry);
@@ -113,6 +114,7 @@ export default function AssemblyPad({
   onDelta: (id: string, delta: Delta) => void;
   onReset: (id: string) => void;
 }) {
+  const t = useT();
   const [moveStep, setMoveStep] = useState(10);
   const [angleStep, setAngleStep] = useState(5);
   const [tab, setTab] = useState<"move" | "rotate">("move");
@@ -132,13 +134,13 @@ export default function AssemblyPad({
     a = angleStep;
 
   return (
-    <div className="assembly-pad" aria-label="Piece position controls">
+    <div className="assembly-pad" aria-label={t("Piece position controls")}>
       <div className="pad-top">
         <label className="pad-piece">
-          <span className="sr-only">Piece</span>
+          <span className="sr-only">{t("Piece")}</span>
           <i style={{ background: piece?.color }} />
           <select value={piece?.id ?? ""} onChange={(e) => onSelect(e.target.value)}>
-            {!piece && <option value="">Select a piece</option>}
+            {!piece && <option value="">{t("Select a piece")}</option>}
             {pieces.map((p, i) => (
               <option key={p.id} value={p.id}>
                 {String(i + 1).padStart(2, "0")} · {p.name}
@@ -146,40 +148,40 @@ export default function AssemblyPad({
             ))}
           </select>
         </label>
-        <div className="pad-tabs" role="tablist" aria-label="Control set">
+        <div className="pad-tabs" role="tablist" aria-label={t("Control set")}>
           <button role="tab" aria-selected={tab === "move"} onClick={() => setTab("move")}>
-            Move
+            {t("Move")}
           </button>
           <button role="tab" aria-selected={tab === "rotate"} onClick={() => setTab("rotate")}>
-            Rotate
+            {t("Rotate")}
           </button>
         </div>
       </div>
 
       {piece && tab === "move" && (
         <div className="pad-body">
-          <div className="pad-cross" role="group" aria-label="Move on the floor plane">
+          <div className="pad-cross" role="group" aria-label={t("Move on the floor plane")}>
             <span />
-            {btn(`Move back ${m} mm (Y−)`, { ay: -m }, <ArrowUp />, "Y−")}
+            {btn(t("Move back {n} mm (Y−)", { n: m }), { ay: -m }, <ArrowUp />, "Y−")}
             <span />
-            {btn(`Move left ${m} mm (X−)`, { ax: -m }, <ArrowLeft />, "X−")}
+            {btn(t("Move left {n} mm (X−)", { n: m }), { ax: -m }, <ArrowLeft />, "X−")}
             <output className="pad-readout">
               <small>X</small> {Math.round(piece.ax)}
               <small>Y</small> {Math.round(piece.ay)}
             </output>
-            {btn(`Move right ${m} mm (X+)`, { ax: m }, <ArrowRight />, "X+")}
+            {btn(t("Move right {n} mm (X+)", { n: m }), { ax: m }, <ArrowRight />, "X+")}
             <span />
-            {btn(`Move forward ${m} mm (Y+)`, { ay: m }, <ArrowDown />, "Y+")}
+            {btn(t("Move forward {n} mm (Y+)", { n: m }), { ay: m }, <ArrowDown />, "Y+")}
             <span />
           </div>
-          <div className="pad-column" role="group" aria-label="Height">
-            {btn(`Raise ${m} mm (Z+)`, { az: m }, <ChevronsUp />, "Z+")}
+          <div className="pad-column" role="group" aria-label={t("Height")}>
+            {btn(t("Raise {n} mm (Z+)", { n: m }), { az: m }, <ChevronsUp />, "Z+")}
             <output className="pad-readout">
               <small>Z</small> {Math.round(piece.az ?? 0)}
             </output>
-            {btn(`Lower ${m} mm (Z−)`, { az: -m }, <ChevronsDown />, "Z−")}
+            {btn(t("Lower {n} mm (Z−)", { n: m }), { az: -m }, <ChevronsDown />, "Z−")}
           </div>
-          <div className="pad-steps" role="radiogroup" aria-label="Move step">
+          <div className="pad-steps" role="radiogroup" aria-label={t("Move step")}>
             {MOVE_STEPS.map((s) => (
               <button key={s} role="radio" aria-checked={moveStep === s} onClick={() => setMoveStep(s)}>
                 {s} mm
@@ -191,31 +193,31 @@ export default function AssemblyPad({
 
       {piece && tab === "rotate" && (
         <div className="pad-body rotate">
-          <div className="pad-rot" role="group" aria-label="Rotation">
+          <div className="pad-rot" role="group" aria-label={t("Rotation")}>
             {(
               [
-                ["rz", "Turn (Z)"],
-                ["rx", "Tilt X"],
-                ["ry", "Tilt Y"],
+                ["rz", msg("Turn (Z)")],
+                ["rx", msg("Tilt X")],
+                ["ry", msg("Tilt Y")],
               ] as const
             ).map(([k, name]) => (
               <div key={k} className="pad-rot-row">
-                {btn(`${name} −${a}°`, { [k]: -a }, <RotateCcw />)}
+                {btn(`${t(name)} −${a}°`, { [k]: -a }, <RotateCcw />)}
                 <output className="pad-readout">
-                  <small>{name}</small> {(piece[k] ?? 0).toFixed(0)}°
+                  <small>{t(name)}</small> {(piece[k] ?? 0).toFixed(0)}°
                 </output>
-                {btn(`${name} +${a}°`, { [k]: a }, <RotateCw />)}
+                {btn(`${t(name)} +${a}°`, { [k]: a }, <RotateCw />)}
               </div>
             ))}
           </div>
-          <div className="pad-steps" role="radiogroup" aria-label="Angle step">
+          <div className="pad-steps" role="radiogroup" aria-label={t("Angle step")}>
             {ANGLE_STEPS.map((s) => (
               <button key={s} role="radio" aria-checked={angleStep === s} onClick={() => setAngleStep(s)}>
                 {s}°
               </button>
             ))}
             <button className="pad-reset" onClick={() => onReset(piece.id)}>
-              Reset rotation
+              {t("Reset rotation")}
             </button>
           </div>
         </div>

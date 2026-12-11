@@ -1,0 +1,37 @@
+.office{min-height:100vh;background:#151c20}
+.office-top{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding:16px 26px;background:#20282d;border-bottom:1px solid #354047}
+.office-top h1{margin:0;font-size:17px;letter-spacing:.09em}.office-top h1 span{font-weight:400;color:#c4cccd;font-size:14px;letter-spacing:.12em}
+.office-back{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+.office-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}.office-tabs button{background:transparent;border-color:transparent;color:#a7b7bf}.office-tabs button[aria-current=page]{background:#45524b;color:#daf6af;border-color:#6b8256}
+.office-banner{margin:0;padding:10px 26px;background:#3a2d1d;color:#f3c27a;font-size:13px}
+.office-body{padding:22px 26px 40px;max-width:1400px;margin:0 auto}
+.office textarea,.office select{font:inherit;font-size:13px;width:100%;background:#192126;color:#edf1f0;border:1px solid #3a464e;border-radius:5px;padding:9px 10px}
+.office-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}.office-tools>input{flex:1;min-width:200px}.office-tools>select{width:auto}.office-tools h3{margin:0 auto 0 0;font-size:15px}
+.office-tools label.inline{display:flex;align-items:center;gap:8px;font-size:13px;color:#a0b0b9}.office-tools label.inline input{width:70px}
+.office-filters{display:flex;gap:4px;flex-wrap:wrap}.office-filters button{font-size:12px;padding:6px 10px}.office-filters button[aria-pressed=true]{background:#45524b;color:#daf6af;border-color:#6b8256}
+.office-table-wrap{overflow:auto;border:1px solid #354148;border-radius:8px}
+.office-table{width:100%;border-collapse:collapse;font-size:13px}.office-table th{text-align:left;font-weight:500;color:#93a5ae;padding:10px;border-bottom:1px solid #354148;background:#1b2328}.office-table td{padding:7px 10px;border-bottom:1px solid #263137;vertical-align:middle}.office-table select,.office-table input{min-width:120px}
+.office-table input.late{border-color:#c9785d;color:#ffb39a}
+.office-table select.status{font-weight:600}.status.approved{color:#bde96e}.status.cutting,.status.finishing{color:#65cbd5}.status.ready{color:#ddaeec}.status.installed,.status.paid{color:#9fb4a8}.status.cancelled{color:#8b9a9f}
+.office .muted{color:#8b9a9f}
+.office-icon{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:1px solid #3a464e;background:#263037;color:#e1e7e9;border-radius:6px;text-decoration:none}.office-icon svg{width:16px;height:16px}
+.office-split{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:start}
+.office-split:has(.office-form){grid-template-columns:minmax(0,1fr) minmax(320px,440px)}
+.office-cards{list-style:none;margin:0;padding:0;display:grid;gap:8px}.office-cards li{display:flex;align-items:center;gap:8px;background:#1b2328;border:1px solid #354148;border-radius:8px;padding:6px 8px}.office-cards li.on{border-color:#accf75}
+.office-card-main{flex:1;display:grid!important;justify-items:start;justify-content:stretch;text-align:left;gap:3px;background:transparent;border:0}.office-card-main b{font-size:14px}.office-card-main small,.stock-card small{color:#99a9b1;font-size:12px}
+.office-card-actions{display:flex;gap:6px}
+.office .office-jobs{color:#b9db98!important}
+.office-form{position:sticky;top:16px;display:grid;gap:2px;background:#1b2328;border:1px solid #354148;border-radius:8px;padding:18px}.office-form h3{margin:0 0 12px;font-size:15px}
+.office-form-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.office-form-actions>span{flex:1}
+.office-danger{color:#ffb39a}
+.office-jobs-list{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.office-jobs-list button{font-size:12px;padding:5px 9px}
+.office-summary{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}.office-summary span{flex:1;min-width:140px;background:#202a30;border:1px solid #354148;border-radius:7px;padding:12px 14px}.office-summary small{display:block;color:#9cabb3;font-size:12px;margin-bottom:5px}.office-summary b{font-size:19px;font-weight:500}
+.stock-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.stock-card{display:grid!important;justify-items:start;justify-content:stretch;align-content:start;text-align:left;gap:4px;width:100%;height:100%;background:#1b2328;padding:8px;border-radius:8px}.stock-grid li.on .stock-card{border-color:#accf75}
+.stock-photo{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:2/1;background:#11171a;border-radius:5px;overflow:hidden;color:#62737b}.stock-photo img{width:100%;height:100%;object-fit:cover}
+.stock-photo.big{aspect-ratio:2/1;margin-bottom:10px;border:1px dashed #4d5d66;padding:0}.stock-photo.big span{display:flex;align-items:center;gap:8px}
+.stock-badge{position:absolute;top:6px;left:6px;font-style:normal;font-size:11px;padding:3px 7px;border-radius:4px;background:#172124dd;color:#bde96e}.stock-badge.reserved{color:#f3c27a}.stock-badge.used{color:#8b9a9f}
+.office-catalog{display:grid;gap:26px}.office-catalog h3{font-size:15px;margin:0 0 12px}
+.office-labour{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 14px}
+@media(max-width:900px){.office-split:has(.office-form){grid-template-columns:1fr}.office-form{position:static}.office-top{padding:14px 16px}.office-body{padding:16px}}
+.office .lang-pick{display:inline-flex;align-items:center;gap:6px;color:#a7b7bf}.office .lang-pick select{width:auto;background:transparent;border-color:transparent;color:inherit;padding:7px 4px;cursor:pointer}.office .lang-pick select:hover{border-color:#3a464e}.office .lang-pick option{background:#192126;color:#edf1f0}

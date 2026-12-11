@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import "../site.css";
 import { SiteFooter, SiteHeader } from "@/components/site/chrome";
+import { msg, useT } from "@/lib/i18n";
 
 export default function Verify() {
+  const t = useT();
   const [state, setState] = useState<{ kind: "working" } | { kind: "ok"; email: string } | { kind: "error"; message: string }>({ kind: "working" });
 
   useEffect(() => {
@@ -12,9 +14,9 @@ export default function Verify() {
     fetch("/api/auth/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) })
       .then(async (r) => {
         const json = (await r.json().catch(() => ({}))) as { email?: string; error?: string };
-        setState(r.ok ? { kind: "ok", email: json.email ?? "" } : { kind: "error", message: json.error ?? "This link did not work." });
+        setState(r.ok ? { kind: "ok", email: json.email ?? "" } : { kind: "error", message: json.error ?? msg("This link did not work.") });
       })
-      .catch(() => setState({ kind: "error", message: "Could not reach the server. Check your connection and open the link again." }));
+      .catch(() => setState({ kind: "error", message: msg("Could not reach the server. Check your connection and open the link again.") }));
   }, []);
 
   return (
@@ -22,26 +24,26 @@ export default function Verify() {
       <SiteHeader signedIn={false} />
       <main className="auth-page">
         <div className="auth-card">
-          {state.kind === "working" && <h1>Confirming your email…</h1>}
+          {state.kind === "working" && <h1>{t("Confirming your email…")}</h1>}
           {state.kind === "ok" && (
             <>
-              <h1>Email confirmed</h1>
+              <h1>{t("Email confirmed")}</h1>
               <p className="auth-ok" role="status">
-                Thank you{state.email ? `, ${state.email} is confirmed` : ""}. You can now use the studio and activate the desktop app.
+                {state.email ? t("Thank you, {email} is confirmed.", { email: state.email }) : t("Thank you.")} {t("You can now use the studio and activate the desktop app.")}
               </p>
               <a className="btn btn-primary auth-submit" href="/studio">
-                Open the studio
+                {t("Open the studio")}
               </a>
             </>
           )}
           {state.kind === "error" && (
             <>
-              <h1>Link not valid</h1>
+              <h1>{t("Link not valid")}</h1>
               <p className="auth-error" role="alert">
-                {state.message}
+                {t(state.message)}
               </p>
               <a className="btn btn-ghost auth-submit" href="/account">
-                Go to my account
+                {t("Go to my account")}
               </a>
             </>
           )}

@@ -10,6 +10,7 @@ import Num from "@/components/num-field";
 import { pointInPolygon } from "@/lib/shapes";
 import { traceShapes, type RawImage } from "@/lib/trace";
 
+import { msg, useT } from "@/lib/i18n";
 export type ScannedShape = { name: string; w: number; h: number; points: { x: number; y: number }[] };
 
 const MAX_SIDE = 1000;
@@ -25,6 +26,7 @@ export default function ShapeScanner({
   onUse: (shapes: ScannedShape[]) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const [image, setImage] = useState<{ raw: RawImage; url: string; name: string } | null>(null);
   const [error, setError] = useState("");
   const [threshold, setThreshold] = useState<number | undefined>(undefined);
@@ -70,7 +72,7 @@ export default function ShapeScanner({
       setThreshold(undefined);
       setDark(undefined);
     } catch {
-      setError("This image could not be opened. Use a JPG, PNG or WebP photo.");
+      setError(msg("This image could not be opened. Use a JPG, PNG or WebP photo."));
     }
   }
 
@@ -131,7 +133,7 @@ export default function ShapeScanner({
   function use() {
     onUse(
       chosen.map((i, n) => ({
-        name: `Scanned ${multiple ? n + 1 : ""}`.trim(),
+        name: multiple ? t("Scanned {n}", { n: n + 1 }) : t("Scanned"),
         ...size(i),
         points: shapes[i].points,
       })),
@@ -142,33 +144,33 @@ export default function ShapeScanner({
     <div className="scanner">
       <div className="scanner-sources">
         <button type="button" onClick={() => camera.current?.click()}>
-          <Camera /> Take photo
+          <Camera /> {t("Take photo")}
         </button>
         <button type="button" onClick={() => file.current?.click()}>
-          <ImageUp /> Choose image
+          <ImageUp /> {t("Choose image")}
         </button>
         <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => load(e.target.files?.[0])} />
         <input ref={file} type="file" accept="image/*" hidden onChange={(e) => load(e.target.files?.[0])} />
         <span className="hint">
-          Lay the template on a contrasting floor and photograph it from straight above. Drawings and screenshots work too.
+          {t("Lay the template on a contrasting floor and photograph it from straight above. Drawings and screenshots work too.")}
         </span>
       </div>
 
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error">{t(error)}</p>}
 
       {!image ? (
         <div className="scanner-empty">
           <ScanLine />
-          <p>Open a photo or drawing of the shapes to trace their outlines.</p>
+          <p>{t("Open a photo or drawing of the shapes to trace their outlines.")}</p>
         </div>
       ) : (
         <>
           <div className="scanner-stage">
-            <canvas ref={canvas} onPointerDown={pick} aria-label="Photo with detected shapes; click a shape to select it" role="img" />
+            <canvas ref={canvas} onPointerDown={pick} aria-label={t("Photo with detected shapes; click a shape to select it")} role="img" />
           </div>
           <div className="scanner-controls">
             <label className="scanner-slider">
-              <span>Threshold</span>
+              <span>{t("Threshold")}</span>
               <input
                 type="range"
                 min={1}
@@ -177,19 +179,19 @@ export default function ShapeScanner({
                 onChange={(e) => setThreshold(Number(e.target.value))}
               />
               <button type="button" className="quiet" onClick={() => setThreshold(undefined)} disabled={threshold === undefined}>
-                Auto
+                {t("Auto")}
               </button>
             </label>
             <label className="scanner-slider">
-              <span>Smoothing</span>
+              <span>{t("Smoothing")}</span>
               <input type="range" min={0.4} max={6} step={0.1} value={detail} onChange={(e) => setDetail(Number(e.target.value))} />
               <b>{detail.toFixed(1)}</b>
             </label>
-            <div className="scanner-polarity" role="radiogroup" aria-label="Shape colour">
+            <div className="scanner-polarity" role="radiogroup" aria-label={t("Shape colour")}>
               {(
                 [
-                  [true, "Dark shapes"],
-                  [false, "Light shapes"],
+                  [true, msg("Dark shapes")],
+                  [false, msg("Light shapes")],
                 ] as const
               ).map(([v, label]) => (
                 <button
@@ -199,28 +201,28 @@ export default function ShapeScanner({
                   aria-checked={(result?.darkShapes ?? true) === v}
                   onClick={() => setDark(v)}
                 >
-                  {label}
+                  {t(label)}
                 </button>
               ))}
             </div>
           </div>
 
           {shapes.length === 0 ? (
-            <p className="hint">No shapes found. Try the other shape colour or move the threshold.</p>
+            <p className="hint">{t("No shapes found. Try the other shape colour or move the threshold.")}</p>
           ) : (
             <div className="scanner-result">
               <div className="scanner-scale">
-                <b>Real size</b>
-                <span>Width of shape</span>
-                <select value={reference} onChange={(e) => setReference(Number(e.target.value))} aria-label="Reference shape">
+                <b>{t("Real size")}</b>
+                <span>{t("Width of shape")}</span>
+                <select value={reference} onChange={(e) => setReference(Number(e.target.value))} aria-label={t("Reference shape")}>
                   {shapes.map((_, i) => (
                     <option key={i} value={i}>
                       {i + 1}
                     </option>
                   ))}
                 </select>
-                <Num compact label="Real width of the reference shape" value={refWidth} min={1} onChange={setRefWidth} />
-                <span className="hint">The other shapes are scaled the same way.</span>
+                <Num compact label={t("Real width of the reference shape")} value={refWidth} min={1} onChange={setRefWidth} />
+                <span className="hint">{t("The other shapes are scaled the same way.")}</span>
               </div>
               <ul className="scanner-list">
                 {shapes.map((s, i) => {
@@ -239,9 +241,9 @@ export default function ShapeScanner({
                           }
                         />
                         <i style={{ background: COLORS[i % COLORS.length] }} />
-                        Shape {i + 1}
+                        {t("Shape {n}", { n: i + 1 })}
                         <small>
-                          {d.w} × {d.h} mm · {s.points.length} points
+                          {d.w} × {d.h} mm · {t("{n} points", { n: s.points.length })}
                         </small>
                       </label>
                     </li>
@@ -255,10 +257,10 @@ export default function ShapeScanner({
 
       <div className="dialog-actions">
         <button type="button" onClick={onCancel}>
-          Cancel
+          {t("Cancel")}
         </button>
         <button type="button" className="primary" disabled={!chosen.length || !mmPerPx} onClick={use}>
-          {multiple ? `Add ${chosen.length} piece${chosen.length === 1 ? "" : "s"}` : "Use this shape"}
+          {multiple ? t("Add pieces: {n}", { n: chosen.length }) : t("Use this shape")}
         </button>
       </div>
     </div>

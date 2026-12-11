@@ -1,19 +1,23 @@
 "use client";
 /**
  * Desktop app: licence notice under the header.
- * - Limited mode (licence ended, or no check-in for 7 days): what is switched
- *   off, with "Check again", "Renew" and "Sign in again".
- * - Offline with little grace left: how many days of full use remain.
+ * - Limited mode (licence ended, or no check-in for 24 hours): what is
+ *   switched off, with "Check again", "Renew" and "Sign in again".
+ * - No internet connection: a warning whenever the licence check cannot reach
+ *   the website, with the hours of full use left.
  */
 import { useState } from "react";
 import { AlertTriangle, LockKeyhole, RefreshCw } from "lucide-react";
 import type { StudioUser } from "@/components/studio/gate";
 
+import { locale, msg, useLang, useT, type Lang } from "@/lib/i18n";
 type DesktopUser = Extract<StudioUser, { mode: "desktop" }>;
 
-const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) : "");
+const fmtIn = (lang: Lang) => (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(locale(lang), { day: "numeric", month: "long", year: "numeric" }) : "");
 
 export default function LicenceBanner({ user }: { user: DesktopUser }) {
+  const t = useT();
+  const fmt = fmtIn(useLang());
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
 
@@ -22,9 +26,9 @@ export default function LicenceBanner({ user }: { user: DesktopUser }) {
     setNote("");
     try {
       await user.recheck();
-      setNote("Checked.");
+      setNote(msg("Checked."));
     } catch {
-      setNote("Could not reach the website. Check the internet connection.");
+      setNote(msg("Could not reach the website. Check the internet connection."));
     } finally {
       setBusy(false);
     }
@@ -36,21 +40,21 @@ export default function LicenceBanner({ user }: { user: DesktopUser }) {
       <div className="licence-banner limited" role="alert">
         <LockKeyhole size={18} />
         <div>
-          <b>Limited mode</b>
+          <b>{t("Limited mode")}</b>
           <span>
             {offline
-              ? `The app could not check your licence since ${fmt(user.lastCheck)}. Connect to the internet and press Check again.`
-              : `Your licence ended on ${fmt(user.expiresAt)}. Renew it on your account, then press Check again.`}{" "}
-            Until then you can open and look at projects; adding pieces, saving, photos, exports and downloads are switched off.
+              ? t("The app could not check your licence since {date}. Connect to the internet and press Check again.", { date: fmt(user.lastCheck) })
+              : t("Your licence ended on {date}. Renew it on your account, then press Check again.", { date: fmt(user.expiresAt) })}{" "}
+            {t("Until then you can open and look at projects; adding pieces, saving, photos, exports and downloads are switched off.")}
           </span>
         </div>
         <div className="licence-actions">
           <button onClick={check} disabled={busy}>
-            <RefreshCw size={15} /> {busy ? "Checking…" : "Check again"}
+            <RefreshCw size={15} /> {busy ? t("Checking…") : t("Check again")}
           </button>
           {user.server && !offline && (
             <a className="button-link primary" href={`${user.server}/account`} target="_blank" rel="noreferrer">
-              Renew
+              {t("Renew")}
             </a>
           )}
           <button
@@ -60,30 +64,29 @@ export default function LicenceBanner({ user }: { user: DesktopUser }) {
               window.location.reload();
             }}
           >
-            Sign in with another account
+            {t("Sign in with another account")}
           </button>
-          {note && <small>{note}</small>}
+          {note && <small>{t(note)}</small>}
         </div>
       </div>
     );
   }
 
-  if (user.online === false && user.offlineDaysLeft <= 3)
+  if (user.online === false)
     return (
       <div className="licence-banner offline" role="status">
         <AlertTriangle size={18} />
         <div>
-          <b>Offline</b>
+          <b>{t("No internet connection")}</b>
           <span>
-            Connect to the internet within {user.offlineDaysLeft} day{user.offlineDaysLeft === 1 ? "" : "s"} so the app can check your licence. Otherwise it
-            switches to limited mode (view only) until it can.
+            {t("Connect to the internet within {n} hours so the app can check your licence. Otherwise it switches to limited mode (view only) until it can.", { n: user.offlineHoursLeft })}
           </span>
         </div>
         <div className="licence-actions">
           <button onClick={check} disabled={busy}>
-            <RefreshCw size={15} /> {busy ? "Checking…" : "Check again"}
+            <RefreshCw size={15} /> {busy ? t("Checking…") : t("Check again")}
           </button>
-          {note && <small>{note}</small>}
+          {note && <small>{t(note)}</small>}
         </div>
       </div>
     );

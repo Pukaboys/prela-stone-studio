@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Project, Piece } from "@/lib/model";
+import { NO_SLAB, type Project, type Piece } from "@/lib/model";
 import { buildPieceGeometry, applyPiecePose } from "@/lib/piece-mesh";
 
+import type { Guide } from "@/lib/snap";
+import { msg, useT, type T } from "@/lib/i18n";
 type Props = {
   project: Project;
   selected: string;
@@ -11,6 +13,15 @@ type Props = {
   onMoveStart: () => void;
   onMove: (id: string, ax: number, ay: number) => void;
   onTransform: (id: string, values: Partial<Piece>) => void;
+  /** Final place for a move: next to its neighbours, never inside them. `magnet` also snaps. */
+  settle?: (id: string, to: Partial<Piece>, magnet: boolean, mmPerPixel?: number) => Partial<Piece>;
+  /** Lines the dragged piece is snapped to. */
+  guides?: Guide[];
+  onMoveEnd?: () => void;
+  /** View only (customer approval page): orbit and zoom, no editing. */
+  readOnly?: boolean;
+  /** Text in this language instead of the studio's (customer page). */
+  t?: T;
 };
 
 export default function Assembly3D({
@@ -20,7 +31,15 @@ export default function Assembly3D({
   onMoveStart,
   onMove,
   onTransform,
+  settle = (_, to) => to,
+  guides,
+  onMoveEnd,
+  readOnly = false,
+  t: tOverride,
 }: Props) {
+  const studioT = useT();
+  const t = tOverride ?? studioT;
+  const tRef = useRef(t);
   const host = useRef<HTMLDivElement>(null);
   const select = useRef(onSelect);
   const latest = useRef({
@@ -29,18 +48,24 @@ export default function Assembly3D({
     onMoveStart,
     onMove,
     onTransform,
+    settle,
+    guides,
+    onMoveEnd,
   });
   const sync = useRef<() => void>(() => {});
   const [mode, setMode] = useState<"move" | "height" | "rotate" | "orbit">(
-    "move",
+    readOnly ? "orbit" : "move",
   );
   const modeRef = useRef(mode);
+  const readOnlyRef = useRef(readOnly);
   // Keep the latest props for the three.js event handlers, which live outside
   // React. Updated after render (before effects), not during it.
   useLayoutEffect(() => {
     select.current = onSelect;
-    latest.current = { project, selected, onMoveStart, onMove, onTransform };
+    latest.current = { project, selected, onMoveStart, onMove, onTransform, settle, guides, onMoveEnd };
     modeRef.current = mode;
+    readOnlyRef.current = readOnly;
+    tRef.current = t;
   });
   const geometryKey = JSON.stringify({
     id: project.id,
@@ -57,7 +82,7 @@ export default function Assembly3D({
   });
   useEffect(() => {
     sync.current();
-  }, [project, selected]);
+  }, [project, selected, guides]);
   const reset = useRef<() => void>(() => {});
   const pose = useRef<{ position: number[]; target: number[] } | null>(null);
   const [error, setError] = useState("");
@@ -79,7 +104,7 @@ export default function Assembly3D({
       try {
         renderer = new THREE.WebGLRenderer({ antialias: true });
       } catch {
-        setError("3D is unavailable in this browser. Switch to 2D assembly.");
+        setError(msg("3D is unavailable in this browser. Switch to 2D assembly."));
         return;
       }
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -87,7 +112,7 @@ export default function Assembly3D({
       container.appendChild(renderer.domElement);
       renderer.domElement.setAttribute(
         "aria-label",
-        "3D stone assembly. In Move mode, drag a piece to reposition it. Arrow keys move the selected piece. Scroll to zoom, right-drag to pan.",
+        tRef.current(msg("3D stone assembly. In Move mode, drag a piece to reposition it. Arrow keys move the selected piece. Scroll to zoom, right-drag to pan.")),
       );
       renderer.domElement.tabIndex = 0;
       const scene = new THREE.Scene();
@@ -124,12 +149,13 @@ export default function Assembly3D({
         bySlab.set(slab.id, texture);
       }
       for (const piece of project.pieces) {
-        const slab = project.slabs.find((s) => s.id === piece.slab);
-        if (!slab) continue;
+        // Without a slab yet the piece is drawn in plain grey.
+        const slab = project.slabs.find((s) => s.id === piece.slab) ?? NO_SLAB;
         const geometry = buildPieceGeometry(THREE, piece, slab);
         geometries.push(geometry);
         const top = new THREE.MeshStandardMaterial({
-          map: bySlab.get(slab.id),
+          map: bySlab.get(slab.id) ?? null,
+          color: slab.id ? "#ffffff" : "#9aa3a5",
           roughness: 0.55,
           metalness: 0,
         });
@@ -155,6 +181,13 @@ export default function Assembly3D({
         );
         mesh.add(outline);
       }
+      const guideMaterial = new THREE.LineBasicMaterial({ color: "#65e0ee", depthTest: false });
+      materials.push(guideMaterial);
+      const guideLines = new THREE.LineSegments(new THREE.BufferGeometry(), guideMaterial);
+      guideLines.renderOrder = 10;
+      guideLines.frustumCulled = false;
+      guideLines.visible = false;
+      scene.add(guideLines);
       const applyPose = (object: InstanceType<typeof THREE.Object3D>, piece: Piece) =>
         applyPiecePose(THREE, object, piece);
       sync.current = () => {
@@ -171,6 +204,17 @@ export default function Assembly3D({
             outline.material as InstanceType<typeof THREE.LineBasicMaterial>
           ).color.set(
             piece.id === latest.current.selected ? piece.color : "#767d7e",
+          );
+        }
+        const lines = latest.current.guides ?? [];
+        const held = group.children.find((o) => o.userData.pieceId === latest.current.selected);
+        guideLines.visible = !!held && lines.length > 0;
+        if (held && lines.length) {
+          held.updateMatrixWorld(true);
+          const y = new THREE.Box3().setFromObject(held).max.y + 1;
+          guideLines.geometry.dispose();
+          guideLines.geometry = new THREE.BufferGeometry().setFromPoints(
+            lines.flatMap((l) => [new THREE.Vector3(l.a.x, y, l.a.y), new THREE.Vector3(l.b.x, y, l.b.y)]),
           );
         }
       };
@@ -318,22 +362,20 @@ export default function Assembly3D({
             latest.current.onMoveStart();
             drag.recorded = true;
           }
-          applyPose(drag.mesh, { ...piece, rz });
-          latest.current.onTransform(piece.id, { rz });
+          const turned = latest.current.settle(piece.id, { rz }, false);
+          applyPose(drag.mesh, { ...piece, ...turned });
+          latest.current.onTransform(piece.id, turned);
           event.preventDefault();
           event.stopImmediatePropagation();
           return;
         }
         cast(event);
         if (!raycaster.ray.intersectPlane(plane, intersection)) return;
+        // How many mm one pixel is, where the piece is: the magnet reaches as far on screen at any zoom.
+        const mmPerPixel = (2 * camera.position.distanceTo(intersection) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, container.clientHeight);
         if (drag.mode === "height") {
-          const az = Math.max(
-            0,
-            Math.min(
-              50000,
-              Math.round((drag.az + intersection.y - drag.origin.y) / 5) * 5,
-            ),
-          );
+          const lifted = Math.max(0, Math.min(50000, Math.round((drag.az + intersection.y - drag.origin.y) / 5) * 5));
+          const az = latest.current.settle(drag.mesh.userData.pieceId, { az: lifted }, !event.altKey, mmPerPixel).az ?? lifted;
           if (az === drag.mesh.position.y) return;
           if (!drag.recorded) {
             latest.current.onMoveStart();
@@ -345,20 +387,14 @@ export default function Assembly3D({
           event.stopImmediatePropagation();
           return;
         }
-        const ax = Math.max(
-          0,
-          Math.min(
-            50000,
-            Math.round((drag.ax + intersection.x - drag.origin.x) / 5) * 5,
-          ),
+        const to = latest.current.settle(
+          drag.mesh.userData.pieceId,
+          { ax: Math.round(drag.ax + intersection.x - drag.origin.x), ay: Math.round(drag.ay + intersection.z - drag.origin.z) },
+          !event.altKey,
+          mmPerPixel,
         );
-        const ay = Math.max(
-          0,
-          Math.min(
-            50000,
-            Math.round((drag.ay + intersection.z - drag.origin.z) / 5) * 5,
-          ),
-        );
+        if (event.altKey) latest.current.onMoveEnd?.();
+        const ax = to.ax ?? drag.ax, ay = to.ay ?? drag.ay;
         if (ax === drag.mesh.position.x && ay === drag.mesh.position.z) return;
         if (!drag.recorded) {
           latest.current.onMoveStart();
@@ -373,6 +409,7 @@ export default function Assembly3D({
       const finish = (event: PointerEvent) => {
         if (drag && event.pointerId === drag.pointerId) {
           drag = null;
+          latest.current.onMoveEnd?.();
           controls.enabled = true;
           renderer.domElement.style.cursor = "";
           if (renderer.domElement.hasPointerCapture(event.pointerId))
@@ -391,6 +428,7 @@ export default function Assembly3D({
         if (hit) select.current(hit.object.userData.pieceId);
       };
       const keys = (event: KeyboardEvent) => {
+        if (readOnlyRef.current) return;
         const directions: Record<string, number[]> = {
           ArrowLeft: [-1, 0],
           ArrowRight: [1, 0],
@@ -410,32 +448,21 @@ export default function Assembly3D({
         latest.current.onMoveStart();
         if (rotateShortcut) {
           const amount = event.shiftKey ? -45 : 45;
-          latest.current.onTransform(piece.id, { rz: ((piece.rz ?? 0) + amount + 360) % 360 });
+          latest.current.onTransform(piece.id, latest.current.settle(piece.id, { rz: ((piece.rz ?? 0) + amount + 360) % 360 }, false));
           return;
         }
         if (axisShortcut) {
           const amount = event.shiftKey ? -5 : 5;
           const key = { x: "rx", y: "ry", z: "rz" }[event.key.toLowerCase()] as "rx" | "ry" | "rz";
-          latest.current.onTransform(piece.id, { [key]: Math.max(-360, Math.min(360, (piece[key] ?? 0) + amount)) });
+          latest.current.onTransform(piece.id, latest.current.settle(piece.id, { [key]: Math.max(-360, Math.min(360, (piece[key] ?? 0) + amount)) }, false));
           return;
         }
         if (event.key === "PageUp" || event.key === "PageDown") {
-          latest.current.onTransform(piece.id, {
-            az: Math.max(
-              0,
-              Math.min(
-                50000,
-                (piece.az ?? 0) + (event.key === "PageUp" ? step : -step),
-              ),
-            ),
-          });
+          const az = Math.max(0, Math.min(50000, (piece.az ?? 0) + (event.key === "PageUp" ? step : -step)));
+          latest.current.onTransform(piece.id, latest.current.settle(piece.id, { az }, false));
           return;
         }
-        latest.current.onMove(
-          piece.id,
-          Math.max(0, Math.min(50000, piece.ax + direction[0] * step)),
-          Math.max(0, Math.min(50000, piece.ay + direction[1] * step)),
-        );
+        latest.current.onTransform(piece.id, latest.current.settle(piece.id, { ax: piece.ax + direction[0] * step, ay: piece.ay + direction[1] * step }, false));
       };
       renderer.domElement.addEventListener("pointerdown", start, true);
       renderer.domElement.addEventListener("pointermove", move, true);
@@ -476,7 +503,7 @@ export default function Assembly3D({
     }
     init().catch(() => {
       if (!stopped)
-        setError("Could not load 3D assembly. Switch to 2D and try again.");
+        setError(msg("Could not load 3D assembly. Switch to 2D and try again."));
     });
     return () => {
       stopped = true;
@@ -488,59 +515,65 @@ export default function Assembly3D({
       <div ref={host} className="assembly-3d-field" />
       {error && (
         <p className="assembly-3d-message" role="alert">
-          {error}
+          {t(error)}
         </p>
       )}
       {textureError && (
         <p className="assembly-3d-message" role="alert">
-          A slab photo could not load. Check the image in 2D.
+          {t("A slab photo could not load. Check the image in 2D.")}
         </p>
       )}
       {!project.pieces.length && (
         <p className="assembly-3d-message">
-          Add pieces to see the 3D assembly.
+          {t("Add pieces to see the 3D assembly.")}
         </p>
       )}
+      {readOnly ? (
+        <p className="assembly-3d-help">{t("Drag to turn · Scroll or pinch to zoom · Right-drag to pan")}</p>
+      ) : (
+      <>
       <div
         className="assembly-3d-mode"
         role="group"
-        aria-label="3D interaction mode"
+        aria-label={t("3D interaction mode")}
       >
         <button aria-pressed={mode === "move"} onClick={() => setMode("move")}>
-          Move pieces
+          {t("Move pieces")}
         </button>
         <button
           aria-pressed={mode === "height"}
           onClick={() => setMode("height")}
         >
-          Move Z
+          {t("Move Z")}
         </button>
         <button
           aria-pressed={mode === "rotate"}
           onClick={() => setMode("rotate")}
         >
-          Rotate Z
+          {t("Rotate Z")}
         </button>
         <button
           aria-pressed={mode === "orbit"}
           onClick={() => setMode("orbit")}
         >
-          Orbit camera
+          {t("Orbit camera")}
         </button>
       </div>
-      <p className="assembly-3d-shortcut">X/Y/Z rotate +5° · Shift+X/Y/Z rotate −5° · R rotates Z by 45°</p>
+      <p className="assembly-3d-shortcut">{t("X/Y/Z rotate +5° · Shift+X/Y/Z rotate −5° · R rotates Z by 45°")}</p>
       <p className="assembly-3d-help">
         {mode === "move"
-          ? "Drag to move X/Y · PageUp/Down: Z"
+          ? t("Drag to move X/Y · PageUp/Down: Z")
           : mode === "height"
-            ? "Drag a piece vertically to move Z"
+            ? t("Drag a piece vertically to move Z")
             : mode === "rotate"
-              ? "Drag a piece left/right to turn Z"
-              : "Drag to orbit camera"}{" "}
-        · Scroll to zoom · Right-drag to pan
+              ? t("Drag a piece left/right to turn Z")
+              : t("Drag to orbit camera")}{" "}
+        {t("· Scroll to zoom · Right-drag to pan")}
       </p>
+      </>
+      )}
       <button className="assembly-3d-reset" onClick={() => reset.current()}>
-        Fit 3D view
+        {t("Fit 3D view")}
       </button>
     </div>
   );

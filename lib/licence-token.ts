@@ -25,7 +25,7 @@ export type LicencePayload = {
   iat: number;
 };
 /** The app must check in online at least this often (offline grace); after that it runs in limited mode. */
-export const OFFLINE_GRACE_DAYS = 7;
+export const OFFLINE_GRACE_HOURS = 24;
 /** Check in with the website when the token is older than this (each start, and every few hours). */
 export const REFRESH_AFTER_MS = 3600e3;
 
@@ -80,7 +80,7 @@ export async function checkLicence(token: string | null, deviceId: string, now =
   if (!p) return { ok: false, reason: "invalid" };
   if (p.dev !== deviceId) return { ok: false, reason: "device", payload: p };
   if (p.exp <= now) return { ok: false, reason: "expired", payload: p };
-  if (now - p.iat > OFFLINE_GRACE_DAYS * 864e5) return { ok: false, reason: "offline-too-long", payload: p };
+  if (now - p.iat > OFFLINE_GRACE_HOURS * 3600e3) return { ok: false, reason: "offline-too-long", payload: p };
   // Check in with the website whenever online (renewals, removed computers).
   return { ok: true, payload: p, needsRefresh: now - p.iat > REFRESH_AFTER_MS };
 }

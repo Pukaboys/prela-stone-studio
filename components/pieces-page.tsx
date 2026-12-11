@@ -1,8 +1,7 @@
 "use client";
 /**
  * Pieces page: define every piece of the job (size, slab, orientation, edge
- * cut and opening) in one table before planning cuts on the slab layout.
- * Rows collapse into cards on narrow screens.
+ * cut and opening) as one card each before planning cuts on the slab layout.
  */
 import {
   ArrowRight,
@@ -12,16 +11,16 @@ import {
   Plus,
   ScanLine,
   Trash2,
-  TriangleAlert,
-} from "lucide-react";
+  TriangleAlert, FileUp } from "lucide-react";
 import Num from "@/components/num-field";
-import { hasIssue, pieceArea, pieceGap, rotateOnSlab, slabAngleOf, type Issue, type Piece, type Project } from "@/lib/model";
+import { hasIssue, openingsOf, pieceArea, pieceGap, rotateOnSlab, slabAngleOf, type Issue, type Piece, type Project } from "@/lib/model";
 import { SHAPE_LABEL } from "@/lib/shapes";
 import ShapeThumb from "@/components/shape-thumb";
 import { EdgeCutsBadge } from "@/components/edge-cuts";
 import { edgeSummary } from "@/lib/edges";
 import { openingSummary } from "@/components/openings-editor";
 
+import { useT } from "@/lib/i18n";
 type Props = {
   project: Project;
   selected: string;
@@ -35,6 +34,7 @@ type Props = {
   onPlace: (piece: Piece) => void;
   onEditShape: (piece: Piece) => void;
   onScan: () => void;
+  onImportDxf: () => void;
   onEditEdges: (piece: Piece) => void;
   onEditOpenings: (piece: Piece) => void;
   onContinue: () => void;
@@ -55,10 +55,12 @@ export default function PiecesPage({
   onPlace,
   onEditShape,
   onScan,
+  onImportDxf,
   onEditEdges,
   onEditOpenings,
   onContinue,
 }: Props) {
+  const t = useT();
   const pieces = project.pieces;
   const area = pieces.reduce((a, p) => a + pieceArea(p), 0);
   const flagged = pieces.filter((p) => hasIssue(warnings, p.id)).length;
@@ -68,198 +70,192 @@ export default function PiecesPage({
       <header className="pieces-head">
         <div>
           <h2 id="pieces-title">
-            <span className="sectionno">01</span> Pieces
+            <span className="sectionno">01</span> {t("Pieces")}
           </h2>
           <p>
-            Enter every piece of the job, then plan the cuts on the slab layout. Sizes are the
-            finished dimensions in millimetres.
+            {t("Enter every piece of the job, then plan the cuts on the slab layout. Sizes are the finished dimensions in millimetres.")}
           </p>
         </div>
         <div className="pieces-head-actions">
           <button onClick={onAdd}>
-            <Plus /> Add piece
+            <Plus /> {t("Add piece")}
           </button>
           <button onClick={onScan}>
-            <ScanLine /> Scan shapes
+            <ScanLine /> {t("Scan shapes")}
+          </button>
+          <button onClick={onImportDxf}>
+            <FileUp /> {t("Import DXF")}
           </button>
           <button className="primary" onClick={onContinue} disabled={!pieces.length}>
-            Plan cuts on slab <ArrowRight />
+            {t("Plan cuts on slab")} <ArrowRight />
           </button>
         </div>
       </header>
 
       <div className="pieces-summary" role="list">
         <div role="listitem">
-          <small>Pieces</small>
+          <small>{t("Pieces")}</small>
           <b>{pieces.length}</b>
         </div>
         <div role="listitem">
-          <small>Finished area</small>
+          <small>{t("Finished area")}</small>
           <b>
             {m2(area)} <em>m²</em>
           </b>
         </div>
         <div role="listitem">
-          <small>Slabs used</small>
-          <b>{new Set(pieces.map((p) => p.slab)).size}</b>
+          <small>{t("Slabs used")}</small>
+          <b>{new Set(pieces.map((p) => p.slab).filter(Boolean)).size}</b>
         </div>
         <div role="listitem" className={flagged ? "warn" : "ok"}>
-          <small>Placement</small>
+          <small>{t("Placement")}</small>
           <b>
             {flagged ? <TriangleAlert size={16} /> : <Check size={16} />}{" "}
-            {flagged ? `${flagged} need attention` : "All clear"}
+            {flagged ? t("Need attention: {n}", { n: flagged }) : t("All clear")}
           </b>
         </div>
       </div>
 
       {pieces.length === 0 ? (
         <div className="pieces-empty">
-          <p>No pieces yet. Add the countertops, backsplashes and panels for this job.</p>
+          <p>{t("No pieces yet. Add the countertops, backsplashes and panels for this job.")}</p>
           <button className="primary" onClick={onAdd}>
-            <Plus /> Add first piece
+            <Plus /> {t("Add first piece")}
           </button>
         </div>
       ) : (
-        <div className="pieces-table" role="table" aria-label="Pieces">
-          <div className="pieces-row pieces-header" role="row">
-            <span role="columnheader">#</span>
-            <span role="columnheader">Name</span>
-            <span role="columnheader">Shape</span>
-            <span role="columnheader">Width × height</span>
-            <span role="columnheader">Slab</span>
-            <span role="columnheader">Angle on slab</span>
-            <span role="columnheader">Edge cuts</span>
-            <span role="columnheader">Openings</span>
-            <span role="columnheader" className="sr-only">
-              Actions
-            </span>
-          </div>
+        <ul className="piece-cards" aria-label={t("Pieces")}>
           {pieces.map((p, i) => {
             const warn = warnings.filter((w) => w.id === p.id || w.related === p.id);
+            const shape = t(SHAPE_LABEL[p.shape?.kind ?? "rect"]);
+            const openings = openingsOf(p).length ? openingSummary(p, t) : t("None");
             return (
-              <div
+              <li
                 key={p.id}
-                role="row"
-                className={"pieces-row" + (selected === p.id ? " selected" : "") + (warn.length ? " flagged" : "")}
+                className={"piece-card" + (selected === p.id ? " selected" : "") + (warn.length ? " flagged" : "")}
                 onFocusCapture={() => selected !== p.id && onSelect(p)}
                 onClick={() => selected !== p.id && onSelect(p)}
               >
-                <span role="cell" className="pc-index" data-label="#">
-                  <i style={{ background: p.color }} />
-                  {String(i + 1).padStart(2, "0")}
-                  {warn.length > 0 && (
-                    <TriangleAlert
-                      className="warningicon"
-                      size={14}
-                      aria-label={warn.map((w) => w.text).join("; ")}
-                    />
-                  )}
-                </span>
-                <span role="cell" className="pc-name" data-label="Name">
+                <div className="pc-top">
+                  <span className="pc-index">
+                    <i style={{ background: p.color }} />
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
                   <input
-                    aria-label={`Piece ${i + 1} name`}
+                    className="pc-name"
+                    aria-label={t("Piece {n}: name", { n: i + 1 })}
                     value={p.name}
                     maxLength={60}
                     onChange={(e) => onPatch(p, { name: e.target.value.slice(0, 60) })}
                   />
-                </span>
-                <span role="cell" data-label="Shape">
-                  <button
-                    className="pc-shape"
-                    title="Edit shape"
-                    aria-label={`Shape of ${p.name}: ${SHAPE_LABEL[p.shape?.kind ?? "rect"]}. Edit shape`}
-                    onClick={() => onEditShape(p)}
-                  >
-                    <ShapeThumb piece={p} size={30} />
-                    <span>{SHAPE_LABEL[p.shape?.kind ?? "rect"]}</span>
-                  </button>
-                </span>
-                {p.shape?.kind === "bend" ? (
-                  <span role="cell" className="pc-fixed" data-label="Width × height" title="Set by the curved band in the shape editor">
-                    {p.w} × {p.h} mm
+                  {warn.length > 0 && (
+                    <span className="pc-warn" title={warn.map((w) => w.text).join("\n")}>
+                      <TriangleAlert className="warningicon" size={16} aria-label={warn.map((w) => w.text).join("; ")} />
+                    </span>
+                  )}
+                </div>
+                <button
+                  className="pc-shape"
+                  title={t("Edit shape")}
+                  aria-label={t("Shape of {name}: {shape}. Edit shape", { name: p.name, shape })}
+                  onClick={() => onEditShape(p)}
+                >
+                  <ShapeThumb piece={p} />
+                  <span>
+                    <b>{shape}</b>
+                    <small>{m2(pieceArea(p))} m²</small>
                   </span>
-                ) : (
-                  <span role="cell" className="pc-pair" data-label="Width × height">
-                    <Num compact label="Width" value={p.w} min={10} onChange={(w) => onPatch(p, { w })} />
-                    <b aria-hidden>×</b>
-                    <Num compact label="Height" value={p.h} min={10} onChange={(h) => onPatch(p, { h })} />
-                  </span>
-                )}
-                <span role="cell" data-label="Slab">
-                  <select
-                    aria-label={`Slab for ${p.name}`}
-                    value={p.slab}
-                    onChange={(e) => onMoveToSlab(p, e.target.value)}
-                  >
-                    {project.slabs.map((s, n) => (
-                      <option key={s.id} value={s.id}>
-                        {String(n + 1).padStart(2, "0")} · {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </span>
-                <span role="cell" data-label="Angle on slab">
+                </button>
+                <div className="pc-fields">
+                  {p.shape?.kind === "bend" ? (
+                    <div className="pc-wide">
+                      <small>{t("Width × height")}</small>
+                      <span className="pc-fixed" title={t("Set by the curved band in the shape editor")}>
+                        {p.w} × {p.h} mm
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      <Num label={t("Width")} value={p.w} min={10} onChange={(w) => onPatch(p, { w })} />
+                      <Num label={t("Height")} value={p.h} min={10} onChange={(h) => onPatch(p, { h })} />
+                    </>
+                  )}
+                  <div>
+                    <small>{t("Slab")}</small>
+                    <select
+                      aria-label={t("Slab for {name}", { name: p.name })}
+                      value={p.slab}
+                      onChange={(e) => onMoveToSlab(p, e.target.value)}
+                    >
+                      {!p.slab && <option value="">{t("No slab yet")}</option>}
+                      {project.slabs.map((s, n) => (
+                        <option key={s.id} value={s.id}>
+                          {String(n + 1).padStart(2, "0")} · {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <Num
-                    compact
-                    label={`Angle of ${p.name} on the slab`}
+                    label={t("Angle on slab")}
                     unit="°"
                     min={-180}
                     max={180}
                     value={slabAngleOf(p)}
                     onChange={(angle) => onPatch(p, rotateOnSlab(p, angle))}
                   />
-                </span>
-                <span role="cell" data-label="Edge cuts">
-                  <button
-                    className="pc-edges"
-                    title={edgeSummary(p)}
-                    aria-label={`Edge cuts of ${p.name}: ${edgeSummary(p)}. Edit edge cuts`}
-                    onClick={() => onEditEdges(p)}
-                  >
-                    <EdgeCutsBadge piece={p} />
+                  <div>
+                    <small>{t("Edge cuts")}</small>
+                    <button
+                      className="pc-edges"
+                      title={edgeSummary(p, t)}
+                      aria-label={t("Edge cuts of {name}: {summary}. Edit edge cuts", { name: p.name, summary: edgeSummary(p, t) })}
+                      onClick={() => onEditEdges(p)}
+                    >
+                      <EdgeCutsBadge piece={p} />
+                    </button>
+                  </div>
+                  <div>
+                    <small>{t("Openings")}</small>
+                    <button
+                      className="pc-openings"
+                      title={openings}
+                      aria-label={t("Openings of {name}: {summary}. Edit openings", { name: p.name, summary: openings })}
+                      onClick={() => onEditOpenings(p)}
+                    >
+                      <span>{openings}</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="pc-actions">
+                  <button className="pc-place" aria-label={t("Show {name} on slab layout", { name: p.name })} onClick={() => onPlace(p)}>
+                    <Crosshair size={15} /> <span>{t("Show on slab layout")}</span>
                   </button>
-                </span>
-                <span role="cell" data-label="Openings">
-                  <button
-                    className="pc-openings"
-                    title={openingSummary(p)}
-                    aria-label={`Openings of ${p.name}: ${openingSummary(p)}. Edit openings`}
-                    onClick={() => onEditOpenings(p)}
-                  >
-                    <span>{openingSummary(p)}</span>
-                  </button>
-                </span>
-                <span role="cell" className="pc-actions">
-                  <button title="Show on slab layout" aria-label={`Show ${p.name} on slab layout`} onClick={() => onPlace(p)}>
-                    <Crosshair size={15} />
-                  </button>
-                  <button title="Duplicate" aria-label={`Duplicate ${p.name}`} onClick={() => onDuplicate(p)}>
+                  <button title={t("Duplicate")} aria-label={t("Duplicate {name}", { name: p.name })} onClick={() => onDuplicate(p)}>
                     <Copy size={15} />
                   </button>
                   <button
                     className="danger"
-                    title="Delete"
-                    aria-label={`Delete ${p.name}`}
+                    title={t("Delete")}
+                    aria-label={t("Delete {name}", { name: p.name })}
                     onClick={() => onDelete(p)}
                   >
                     <Trash2 size={15} />
                   </button>
-                </span>
-              </div>
+                </div>
+              </li>
             );
           })}
-        </div>
+          <li className="piece-card-add">
+            <button onClick={onAdd}>
+              <Plus size={22} /> {t("Add another piece")}
+            </button>
+          </li>
+        </ul>
       )}
       {pieces.length > 0 && (
-        <div className="pieces-foot">
-          <button className="textbutton" onClick={onAdd}>
-            <Plus size={16} /> Add another piece
-          </button>
-          <span>
-            New pieces are placed in the first free spot on their slab, {pieceGap(project)} mm
-            apart.
-          </span>
-        </div>
+        <p className="pieces-foot">
+          {t("New pieces are placed in the first free spot on their slab, {gap} mm apart.", { gap: pieceGap(project) })}
+        </p>
       )}
     </section>
   );

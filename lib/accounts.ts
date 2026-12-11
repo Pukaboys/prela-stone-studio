@@ -12,6 +12,7 @@
  *   desktop app is activated on a limited number of devices.
  * - Storage: the same object store as projects (files on Hostinger).
  */
+import { msg } from "@/lib/msg";
 import { BROWSER_IDLE_DAYS, CURRENCY, MAX_BROWSERS, TRIAL_DAYS, TRIAL_DEVICES, planById, type PlanId } from "@/lib/plans";
 import { mailEnabled } from "@/lib/mail";
 import { getSetting, getStore } from "@/lib/storage";
@@ -19,7 +20,7 @@ import { safeEqual } from "@/lib/http";
 
 export type Device = { id: string; name: string; activatedAt: string; lastSeen: string };
 /** A signed-in browser. */
-export type WebSession = { id: string; name: string; createdAt: string; lastSeen: string; /** Admin two-step code entered (owner). */ mfaAt?: string };
+export type WebSession = { id: string; name: string; createdAt: string; lastSeen: string; /** Admin page session (lib/admin), never valid on the customer site. */ admin?: true; /** Admin two-step code entered. */ mfaAt?: string };
 export type Payment = { orderId: string; plan: PlanId; amount: string; currency: string; at: string; note?: string };
 export type Account = {
   id: string;
@@ -36,10 +37,16 @@ export type Account = {
   sessions?: WebSession[];
   /** false until the sign-up link is clicked (only when email is set up); missing = confirmed. */
   emailVerified?: boolean;
+  /** When "Forgot password?" was used while email is not set up: shown on the admin page until a new password or sign-in. */
+  resetAsked?: string;
   /** Reminder emails already sent, keyed "<expiresAt>:<kind>" (a renewal starts fresh). */
   reminders?: Record<string, string>;
+  /** The Terms of Service accepted at sign-up: their version (LEGAL_VERSION) and when. */
+  terms?: { version: string; acceptedAt: string };
   /** Two-step login for the admin page (authenticator app). */
   totp?: { secret: string; enabledAt: string; lastStep: number; recovery: string[] };
+  /** Team: people who work in this account's studio (by email). */
+  team?: { members: { email: string; addedAt: string; /** Invited, not accepted yet. */ pending?: boolean }[] };
   /** Key shown during setup, until the first code confirms it. */
   totpPending?: { secret: string; at: string };
 };
@@ -65,9 +72,9 @@ const SESSION_DAYS = 30;
 export const normaliseEmail = (e: string) => e.trim().toLowerCase();
 export const validEmail = (e: string) => /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(e) && e.length <= 254;
 export function passwordProblem(p: string) {
-  if (p.length < 10) return "Use at least 10 characters.";
-  if (p.length > 200) return "That password is too long.";
-  if (!/[a-zA-Z]/.test(p) || !/[0-9]/.test(p)) return "Use letters and at least one number.";
+  if (p.length < 10) return msg("Use at least 10 characters.");
+  if (p.length > 200) return msg("That password is too long.");
+  if (!/[a-zA-Z]/.test(p) || !/[0-9]/.test(p)) return msg("Use letters and at least one number.");
   return null;
 }
 const same = safeEqual;
@@ -99,7 +106,7 @@ async function sessionSecret() {
   })();
   return secretCache;
 }
-async function hmac(data: string) {
+export async function hmac(data: string) {
   const key = await crypto.subtle.importKey("raw", enc.encode(await sessionSecret()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return hex(await crypto.subtle.sign("HMAC", key, enc.encode(data)));
 }
@@ -148,10 +155,11 @@ async function keepOwnerLicence(a: Account) {
  * Signed, expiring links for email confirmation and password reset:
  * "<accountId>.<expiry>.<HMAC>". A reset link is tied to the current password
  * hash, so it stops working once used (or after any password change); a
- * confirmation link is tied to the email address.
+ * confirmation link is tied to the email address. "handover" is a reset link
+ * the admin passes on by phone or chat: it does not prove the email address.
  */
-export type LinkPurpose = "verify" | "reset";
-const bindTo = (purpose: LinkPurpose, a: Account) => (purpose === "reset" ? a.hash : a.email);
+export type LinkPurpose = "verify" | "reset" | "handover";
+const bindTo = (purpose: LinkPurpose, a: Account) => (purpose === "verify" ? a.email : a.hash);
 
 export async function makeLinkToken(purpose: LinkPurpose, a: Account, hours: number) {
   const exp = Math.floor(Date.now() / 1000 + hours * 3600);
@@ -174,6 +182,14 @@ export async function getAccount(id: string) {
 export async function findByEmail(email: string) {
   const ref = await readJson<{ id: string }>(await emailKey(email));
   return ref ? getAccount(ref.id) : null;
+}
+/**
+ * findByEmail for the customer site. The owner account is for the admin page
+ * only: here it is treated as if it did not exist.
+ */
+export async function findCustomer(email: string) {
+  const a = await findByEmail(email);
+  return a && (await ownerStatus(a)) !== "owner" ? a : null;
 }
 export const saveAccount = (a: Account) => writeJson(accountKey(a.id), a);
 
@@ -208,9 +224,9 @@ export function updateAccount(id: string, change: (a: Account) => void | boolean
 }
 
 // ---------------------------------------------------------------- accounts
-export async function createAccount(email: string, password: string, name?: string): Promise<Account> {
+export async function createAccount(email: string, password: string, name?: string, termsVersion?: string): Promise<Account> {
   const e = normaliseEmail(email);
-  if (await findByEmail(e)) throw new AccountError("An account with this email already exists. Sign in instead.");
+  if (await findByEmail(e)) throw new AccountError(msg("An account with this email already exists. Sign in instead."));
   const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
   const now = new Date();
   const account: Account = {
@@ -223,6 +239,7 @@ export async function createAccount(email: string, password: string, name?: stri
     createdAt: now.toISOString(),
     licence: { plan: "trial", expiresAt: new Date(now.getTime() + TRIAL_DAYS * 864e5).toISOString(), devices: [] },
     payments: [],
+    ...(termsVersion ? { terms: { version: termsVersion, acceptedAt: now.toISOString() } } : {}),
     // With email set up, the address must be confirmed before the studio opens.
     ...((await mailEnabled()) ? { emailVerified: false } : {}),
   };
@@ -255,6 +272,7 @@ export async function setPassword(account: Account, password: string) {
   account.hash = await scrypt(password, account.salt);
   account.sessionVersion += 1;
   account.sessions = [];
+  delete account.resetAsked;
   await saveAccount(account);
 }
 
@@ -311,7 +329,7 @@ export function publicAccount(a: Account, currentSessionId?: string | null): Pub
 }
 
 // ---------------------------------------------------------------- sessions
-const secure = (req: Request) => new URL(req.url).protocol === "https:" || req.headers.get("x-forwarded-proto") === "https";
+export const secure = (req: Request) => new URL(req.url).protocol === "https:" || req.headers.get("x-forwarded-proto") === "https";
 const SESSION_MS = SESSION_DAYS * 864e5;
 const daysSince = (iso: string) => (Date.now() - new Date(iso).getTime()) / 864e5;
 function whenText(iso: string) {
@@ -355,8 +373,9 @@ export function browserName(ua: string | null) {
  * in; a browser idle for BROWSER_IDLE_DAYS gives up its place.
  */
 export async function startSession(req: Request, a: Account) {
+  if ((await ownerStatus(a)) === "owner") throw new AccountError("This account is for the admin page only. Sign in there.");
   const now = new Date().toISOString();
-  let sessions = (a.sessions ?? []).filter((s) => daysSince(s.createdAt) * 864e5 < SESSION_MS);
+  let sessions = (a.sessions ?? []).filter((s) => !s.admin && daysSince(s.createdAt) * 864e5 < SESSION_MS);
   // Signing in again in a browser that is still signed in replaces its old session.
   const here = await currentSession(req);
   if (here && here.account.id === a.id) sessions = sessions.filter((s) => s.id !== here.sessionId);
@@ -370,6 +389,7 @@ export async function startSession(req: Request, a: Account) {
   const id = hex(crypto.getRandomValues(new Uint8Array(16)));
   sessions.push({ id, name: browserName(req.headers.get("user-agent")), createdAt: now, lastSeen: now });
   a.sessions = sessions;
+  delete a.resetAsked; // knows the password again
   await saveAccount(a);
   const exp = Math.floor((Date.now() + SESSION_MS) / 1000);
   const body = `${a.id}.${id}.${exp}`;
@@ -387,7 +407,7 @@ export async function endSession(a: Account, sessionId: string) {
 }
 export const clearSessionCookie = (req: Request) => `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure(req) ? "; Secure" : ""}`;
 
-function readCookie(req: Request, name: string) {
+export function readCookie(req: Request, name: string) {
   for (const part of (req.headers.get("cookie") ?? "").split(";")) {
     const [k, ...v] = part.trim().split("=");
     if (k === name) return decodeURIComponent(v.join("="));
@@ -407,6 +427,8 @@ export async function currentSession(req: Request): Promise<{ account: Account; 
   const a = await getAccount(id);
   const s = a?.sessions?.find((x) => x.id === sessionId);
   if (!a || !s) return null; // signed out from another browser, or the password changed
+  // The owner account signs in on the admin page only (its own cookie, see lib/admin).
+  if (s.admin || (await ownerStatus(a)) === "owner") return null;
   if (Date.now() - new Date(s.lastSeen).getTime() > 3600e3) {
     const fresh = await updateAccount(a.id, (x) => {
       const here = x.sessions?.find((y) => y.id === sessionId);

@@ -3,7 +3,7 @@
  * whatsapp: international number, digits only (e.g. "355690000000").
  */
 export const CONTACT = {
-  email: "",
+  email: "info@jeostonestudio.com",
   whatsapp: "",
   phone: "",
 };

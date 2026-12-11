@@ -2,6 +2,9 @@
 #   Windows → Jeo Stone Studio Setup <version>.exe
 #   macOS   → Jeo Stone Studio-<version>-arm64.dmg (Apple Silicon)
 #             Jeo Stone Studio-<version>-x64.dmg   (Intel)
+#             Jeo Stone Studio-<version>-macos11-x64.dmg (older Macs on
+#             macOS 11 Big Sur: Electron 45 needs macOS 12, so this one is
+#             built with Electron 37, the last version for macOS 11)
 #
 # Run it from GitHub → Actions → "Desktop installers" → Run workflow, then
 # download the files under "Artifacts". Pushing a tag like v1.0.1 also
@@ -32,6 +35,9 @@ jobs:
             target: --win
           - os: macos-latest
             target: --mac
+          - os: macos-latest
+            target: --mac --x64 -c.electronVersion=37.10.3 -c.mac.minimumSystemVersion=11.0 -c.mac.artifactName=\${productName}-\${version}-macos11-\${arch}.\${ext}
+            legacy: true
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -84,7 +90,7 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Jeo-Stone-Studio-${{ runner.os }}
+          name: Jeo-Stone-Studio-${{ runner.os }}${{ matrix.legacy && '-macOS11' || '' }}
           path: |
             release/*.exe
             release/*.dmg

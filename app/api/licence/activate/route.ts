@@ -1,5 +1,6 @@
+import { msg } from "@/lib/msg";
 import { logActivity } from "@/lib/activity";
-import { ACCOUNT_TRIES, clientIp, fail, findByEmail, forgive, limited, passwordMatches } from "@/lib/accounts";
+import { ACCOUNT_TRIES, clientIp, fail, findCustomer, forgive, limited, passwordMatches } from "@/lib/accounts";
 import { body, err, ok } from "@/lib/http";
 import { LicenceRefused, issueToken } from "@/lib/licence-server";
 
@@ -12,18 +13,18 @@ export async function POST(req: Request) {
   const key = `activate:${ip}:${email}`;
   const acct = `password:${email}`;
   if (limited(key) || limited("activate-ip:" + ip, 30) || limited(acct, ACCOUNT_TRIES)) {
-    const who = email ? await findByEmail(email) : null;
+    const who = email ? await findCustomer(email) : null;
     if (who) await logActivity(req, who, "Sign-in blocked: too many attempts", { device: computer, detail: "desktop app", once: { key: ip, ms: 15 * 60e3 } });
-    return err(429, "Too many attempts. Wait 15 minutes and try again.");
+    return err(429, msg("Too many attempts. Wait 15 minutes and try again."));
   }
-  const a = email ? await findByEmail(email) : null;
+  const a = email ? await findCustomer(email) : null;
   if (!(await passwordMatches(a, String(b.password ?? "")))) {
     fail(key);
     fail("activate-ip:" + ip);
     fail(acct);
     if (a) await logActivity(req, a, "Wrong password", { device: computer, detail: "desktop app" });
     await new Promise((r) => setTimeout(r, 400));
-    return err(401, "Wrong email or password.");
+    return err(401, msg("Wrong email or password."));
   }
   forgive(key);
   try {

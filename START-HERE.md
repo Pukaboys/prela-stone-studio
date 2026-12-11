@@ -19,7 +19,7 @@ To build:
 
 - app/page.tsx: sales website (features, pricing, FAQ); app/site.css its styles
 - app/login, app/account: sign in / free trial, licence, how to buy, downloads
-- app/admin: owner page (customers; switch on a plan after payment)
+- app/admin, components/admin: admin console with its own sign-in (customers, plans, activity, desktop app, security)
 - app/studio/page.tsx: the studio (pieces, slab layout, 2D/3D assembly)
 - app/api/auth, app/api/licence, app/api/admin: accounts, desktop licences, owner tools
 - app/api/projects, app/api/images: saved projects and slab photos (per account)
@@ -58,7 +58,7 @@ The app version is in `desktop/app/package.json`.
 
 The website sells the studio. Visitors create an account (14-day free trial,
 no card). To buy, they contact you (details in lib/site-config.ts) and pay by
-bank transfer. You then open /admin (signed in as ADMIN_EMAIL), find the
+bank transfer. You then sign in at https://jeoadmin.jeostonestudio.com, find the
 customer and press "Add plan" with the amount paid. Prices and plans are in
 lib/plans.ts (Monthly €19, Yearly €199; 2 computers each, 1 during the trial).
 Adding a plan again extends from the current end date; "End now" locks a
@@ -69,8 +69,9 @@ in; an earlier PayPal checkout is in the git history.)
   Each account only sees its own projects. One account can be signed in on
   at most 2 browsers at a time (MAX_BROWSERS in lib/plans.ts); a third
   sign-in is refused until one browser signs out (My account → Browsers). A
-  browser unused for 7 days gives up its place. On /admin you can sign a
-  customer out of every browser.
+  browser unused for 7 days gives up its place. On the admin page you can sign a
+  customer out of every browser, and "Forgot password" makes a one-time
+  reset link (24 hours) to send to a customer.
 - Desktop app: on first start it asks for the website email and password and
   activates that computer. The licence is a signed token stored on the
   computer. When online the app checks the subscription on every start and
@@ -81,7 +82,7 @@ in; an earlier PayPal checkout is in the git history.)
   saving, slab photos, exports and downloads are switched off until a check
   succeeds ("Check again"). Customers can remove a computer on My account.
   Website sync uses the computer's licence, not a browser place.
-- Downloads: on /admin → "Desktop app downloads", choose the installers
+- Downloads: on the admin page → "Desktop app", choose the installers
   (Windows .exe from `pnpm desktop:win` → release/; Mac .dmg from GitHub →
   Actions → Desktop installers), check the version (taken from the file name;
   it must match the app, or installed apps keep offering an update) and press
@@ -95,8 +96,8 @@ Environment variables on the host (Hostinger: website → Environment variables)
 | Name | Value |
 | --- | --- |
 | LICENSE_PRIVATE_KEY | Contents of release/LICENSE_PRIVATE_KEY.txt. Required. Keep it secret, never commit it. |
-| ADMIN_EMAIL | Your own account: opens /admin, and sees the projects made before accounts existed. Counts only after the address is proven by its confirmation (or reset) link, so nobody can claim it by signing up first |
-| ADMIN_ACCOUNT_ID | Optional: your account's ID instead (shown on My account). Needed while email is not set up |
+| ADMIN_EMAIL | The admin account. It opens the admin page only: it cannot sign in on the website, the studio or the desktop app, so use another email for your own studio account. Counts only after the address is proven by its confirmation (or reset) link, so nobody can claim it by signing up first |
+| ADMIN_ACCOUNT_ID | Optional: the admin account's ID instead (the folder name under accounts/ in the data folder). Needed while email is not set up |
 | SESSION_SECRET | Optional; otherwise generated once and stored in the data folder |
 | SITE_URL | The website address used in email links, e.g. `https://jeostonestudio.com`. **Required for email**: without it no email is sent (links are never built from the request, which an attacker could fake) |
 | SMTP_HOST, SMTP_PORT | Hostinger: `smtp.hostinger.com`, `465` |
@@ -123,7 +124,7 @@ With the SMTP settings above, the website sends:
 - reminders 7 days and 1 day before a licence ends, and when it has ended
   (once each per end date; checked hourly while the site has visitors, or by
   a cron job calling `/api/cron/reminders?key=CRON_SECRET`),
-- "Payment received" when you add a plan on /admin, and a note to ADMIN_EMAIL
+- "Payment received" when you add a plan on the admin page, and a note to ADMIN_EMAIL
   for every new trial.
 
 Without SMTP settings none of this is sent and sign-up works without
@@ -132,11 +133,15 @@ in the code.
 
 ### Admin page security
 
-/admin needs the owner account (above), signed in, plus two-step login: on the
-first visit you scan a QR code with an authenticator app (Google/Microsoft
-Authenticator, 1Password…) and get 10 one-time recovery codes. Each browser
-asks for a fresh code every 12 hours; 5 wrong codes block for 15 minutes.
-Every admin action and two-step login is in the Activity list (time, IP,
+The admin page is at https://jeoadmin.jeostonestudio.com (locally: /admin) and has
+its own sign-in, separate from customers: email, password and a code from an
+authenticator app (Google/Microsoft Authenticator, 1Password…) in one go. The
+first sign-in shows the QR code to scan and 10 one-time recovery codes. A
+session ends after 60 minutes without use and after 12 hours in any case, at
+most 5 browsers are signed in at a time, and 5 wrong codes block for 15
+minutes. Security on the admin page changes the password or phone and ends
+other sessions. On the server nginx serves the admin page and its API on that
+address only. Every admin action and sign-in is in the admin log (time, IP,
 before/after), stored per month in the data folder under audit/. Lost phone
 and no recovery codes: delete the "totp" entry from your account file in the
 data folder (accounts/<id>/account.json) and set it up again.

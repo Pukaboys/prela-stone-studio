@@ -17,6 +17,7 @@ import {
 } from "@/lib/edges";
 import type { Piece } from "@/lib/model";
 
+import { useT } from "@/lib/i18n";
 const CUTS: EdgeCut[] = ["straight", "below", "above"];
 
 /** Cross-section of the stone at an edge (edge on the right, top face up). */
@@ -41,6 +42,7 @@ export default function EdgeCutsEditor({
   thickness: number;
   onPatch: (values: Partial<Piece>) => void;
 }) {
+  const t = useT();
   const cuts = edgeCutsOf(piece);
   const set = (next: Record<Side, EdgeCut>) =>
     onPatch({
@@ -65,8 +67,8 @@ export default function EdgeCutsEditor({
     <div className="edge-cuts">
       {[...SIDES, "all" as const].map((side) => (
         <div key={side} className={"edge-row" + (side === "all" ? " all" : "")}>
-          <span className="edge-name">{side === "all" ? "All sides" : SIDE_LABEL[side]}</span>
-          <div className="edge-options" role="radiogroup" aria-label={`${side === "all" ? "All sides" : SIDE_LABEL[side]} edge cut`}>
+          <span className="edge-name">{side === "all" ? t("All sides") : t(SIDE_LABEL[side])}</span>
+          <div className="edge-options" role="radiogroup" aria-label={t("{side}: edge cut", { side: side === "all" ? t("All sides") : t(SIDE_LABEL[side]) })}>
             {CUTS.map((cut) => {
               const on = side === "all" ? all === cut : cuts[side] === cut;
               return (
@@ -76,7 +78,7 @@ export default function EdgeCutsEditor({
                   role="radio"
                   aria-checked={on}
                   className={"cut-" + cut}
-                  title={CUT_LABEL[cut]}
+                  title={t(CUT_LABEL[cut])}
                   onClick={() =>
                     set(side === "all" ? { back: cut, right: cut, front: cut, left: cut } : { ...cuts, [side]: cut })
                   }
@@ -88,22 +90,22 @@ export default function EdgeCutsEditor({
             })}
           </div>
           {side !== "all" && cuts[side] !== "straight" ? (
-            <span className="edge-finish joint" title="A mitred side is a joint and takes no finish">
-              joint
+            <span className="edge-finish joint" title={t("A mitred side is a joint and takes no finish")}>
+              {t("joint")}
             </span>
           ) : (
             <select
               className="edge-finish"
-              aria-label={`${side === "all" ? "All sides" : SIDE_LABEL[side]} edge finish`}
+              aria-label={t("{side}: edge finish", { side: side === "all" ? t("All sides") : t(SIDE_LABEL[side]) })}
               value={side === "all" ? allFinish : finishOf(side)}
               onChange={(e) =>
                 setFinish(side === "all" ? SIDES.filter((s) => cuts[s] === "straight") : [side], e.target.value as EdgeFinish)
               }
             >
-              {side === "all" && allFinish === "" && <option value="">Mixed</option>}
+              {side === "all" && allFinish === "" && <option value="">{t("Mixed")}</option>}
               {FINISHES.map((f) => (
                 <option key={f} value={f}>
-                  {FINISH_LABEL[f]}
+                  {t(FINISH_LABEL[f])}
                 </option>
               ))}
             </select>
@@ -111,10 +113,9 @@ export default function EdgeCutsEditor({
         </div>
       ))}
       <p className="hint">
-        <b>45° ▼ below</b>: the top face stays full size and the cut slopes in underneath (e.g. a countertop edge
-        meeting an apron). <b>45° ▲ above</b>: the bottom stays full size and the top is {thickness} mm shorter.
-        Back is the wall side, front the bottom edge in the drawings. Finishes (polished, bullnose…) apply to
-        straight sides and feed the cut list and quote.
+        <b>{t("45° ▼ below")}</b>: {t("the top face stays full size and the cut slopes in underneath (e.g. a countertop edge meeting an apron).")}{" "}
+        <b>{t("45° ▲ above")}</b>: {t("the bottom stays full size and the top is {mm} mm shorter.", { mm: thickness })}{" "}
+        {t("Back is the wall side, front the bottom edge in the drawings. Finishes (polished, bullnose…) apply to straight sides and feed the cut list and quote.")}
       </p>
     </div>
   );

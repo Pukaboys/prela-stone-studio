@@ -8,18 +8,19 @@ import Num from "@/components/num-field";
 import { openingBox, openingsOf, setOpenings, type Opening, type Piece } from "@/lib/model";
 import type { HoleKind } from "@/lib/shapes";
 
+import { msg, useT, type T } from "@/lib/i18n";
 const uid = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
 
 /** Common openings, positioned sensibly on the piece. */
-function preset(p: Piece, kind: "sink" | "tap" | "hob" | "custom"): Opening {
+function preset(p: Piece, kind: "sink" | "tap" | "hob" | "custom", t: (s: string) => string): Opening {
   const centreX = (w: number) => ({ edgeX: "left" as const, dx: Math.max(0, Math.round((p.w - w) / 2)) });
   switch (kind) {
     case "sink":
-      return { id: uid(), label: "Sink", w: 500, h: 400, kind: "rounded", r: 10, ...centreX(500), edgeY: "front", dy: 100 };
+      return { id: uid(), label: t("Sink"), w: 500, h: 400, kind: "rounded", r: 10, ...centreX(500), edgeY: "front", dy: 100 };
     case "tap":
-      return { id: uid(), label: "Tap hole", w: 35, h: 35, kind: "ellipse", ...centreX(35), edgeY: "back", dy: 50 };
+      return { id: uid(), label: t("Tap hole"), w: 35, h: 35, kind: "ellipse", ...centreX(35), edgeY: "back", dy: 50 };
     case "hob":
-      return { id: uid(), label: "Hob", w: 560, h: 490, kind: "rect", ...centreX(560), edgeY: "front", dy: 60 };
+      return { id: uid(), label: t("Hob"), w: 560, h: 490, kind: "rect", ...centreX(560), edgeY: "front", dy: 60 };
     default:
       return { id: uid(), w: 300, h: 200, kind: "rect", ...centreX(300), edgeY: "front", dy: 100 };
   }
@@ -37,15 +38,16 @@ function Seg<T extends string>({ value, options, label, onChange }: { value: T; 
   );
 }
 
-export function openingSummary(p: Piece) {
+export function openingSummary(p: Piece, t: T) {
   const list = openingsOf(p);
-  if (!list.length) return "None";
+  if (!list.length) return t("None");
   return list
-    .map((o, i) => `${o.label || `Opening ${i + 1}`} ${o.kind === "ellipse" && o.w === o.h ? `Ø${o.w}` : `${o.w}×${o.h}`}`)
+    .map((o, i) => `${o.label || t("Opening {n}", { n: i + 1 })} ${o.kind === "ellipse" && o.w === o.h ? `Ø${o.w}` : `${o.w}×${o.h}`}`)
     .join(", ");
 }
 
 export default function OpeningsEditor({ piece, onPatch }: { piece: Piece; onPatch: (values: Partial<Piece>) => void }) {
+  const t = useT();
   const list = openingsOf(piece);
   const save = (next: Opening[]) => onPatch(setOpenings(next));
   const update = (i: number, values: Partial<Opening>) => save(list.map((o, k) => (k === i ? { ...o, ...values } : o)));
@@ -71,36 +73,36 @@ export default function OpeningsEditor({ piece, onPatch }: { piece: Piece; onPat
         <div key={o.id} className="opening-card">
           <div className="opening-head">
             <input
-              aria-label={`Opening ${i + 1} name`}
-              placeholder={`Opening ${i + 1}`}
+              aria-label={t("Opening {n} name", { n: i + 1 })}
+              placeholder={t("Opening {n}", { n: i + 1 })}
               value={o.label ?? ""}
               maxLength={40}
               onChange={(e) => update(i, { label: e.target.value || undefined })}
             />
-            <button type="button" className="danger" aria-label={`Remove ${o.label || `opening ${i + 1}`}`} title="Remove opening" onClick={() => save(list.filter((_, k) => k !== i))}>
+            <button type="button" className="danger" aria-label={t("Remove {name}", { name: o.label || t("Opening {n}", { n: i + 1 }) })} title={t("Remove opening")} onClick={() => save(list.filter((_, k) => k !== i))}>
               <Trash2 size={15} />
             </button>
           </div>
           <div className="twocol">
-            <Num label="Width" value={o.w} min={1} onChange={(w) => update(i, o.kind === "ellipse" && o.w === o.h ? { w, h: w } : { w })} />
-            <Num label="Height" value={o.h} min={1} onChange={(h) => update(i, { h })} />
+            <Num label={t("Width")} value={o.w} min={1} onChange={(w) => update(i, o.kind === "ellipse" && o.w === o.h ? { w, h: w } : { w })} />
+            <Num label={t("Height")} value={o.h} min={1} onChange={(h) => update(i, { h })} />
           </div>
           <Seg<HoleKind>
-            label="Opening shape"
+            label={t("Opening shape")}
             value={o.kind ?? "rect"}
             options={[["rect", "Square"], ["rounded", "Rounded"], ["ellipse", "Round"]]}
             onChange={(kind) => update(i, { kind, ...(kind === "rounded" && !o.r ? { r: 20 } : {}) })}
           />
-          {o.kind === "rounded" && <Num label="Corner radius" value={o.r ?? 0} max={5000} onChange={(r) => update(i, { r })} />}
+          {o.kind === "rounded" && <Num label={t("Corner radius")} value={o.r ?? 0} max={5000} onChange={(r) => update(i, { r })} />}
           <div className="opening-dist">
-            <span>Distance from</span>
-            <Seg value={o.edgeX} label="Horizontal reference edge" options={[["left", "Left"], ["right", "Right"]]} onChange={(e) => switchEdge(i, "x", e)} />
-            <Num compact label={`Distance from ${o.edgeX} edge`} value={o.dx} onChange={(dx) => update(i, { dx })} />
-            <span>Distance from</span>
-            <Seg value={o.edgeY} label="Depth reference edge" options={[["front", "Front"], ["back", "Back"]]} onChange={(e) => switchEdge(i, "y", e)} />
-            <Num compact label={`Distance from ${o.edgeY} edge`} value={o.dy} onChange={(dy) => update(i, { dy })} />
+            <span>{t("Distance from")}</span>
+            <Seg value={o.edgeX} label={t("Horizontal reference edge")} options={[["left", t("Left")], ["right", t("Right")]]} onChange={(e) => switchEdge(i, "x", e)} />
+            <Num compact label={t("Distance from the {edge} edge", { edge: t(o.edgeX === "left" ? "Left" : "Right").toLowerCase() })} value={o.dx} onChange={(dx) => update(i, { dx })} />
+            <span>{t("Distance from")}</span>
+            <Seg value={o.edgeY} label={t("Depth reference edge")} options={[["front", t("Front")], ["back", t("Back")]]} onChange={(e) => switchEdge(i, "y", e)} />
+            <Num compact label={t("Distance from the {edge} edge", { edge: t(o.edgeY === "front" ? "Front" : "Back").toLowerCase() })} value={o.dy} onChange={(dy) => update(i, { dy })} />
           </div>
-          <div className="opening-actions" role="group" aria-label="Nudge opening">
+          <div className="opening-actions" role="group" aria-label={t("Nudge opening")}>
             {(
               [
                 ["Left", -1, 0, "←"],
@@ -112,10 +114,10 @@ export default function OpeningsEditor({ piece, onPatch }: { piece: Piece; onPat
               <button
                 key={name}
                 type="button"
-                title={`Move 5 mm towards the ${name.toLowerCase()} (Shift: 50 mm)`}
+                title={t("Move 5 mm towards the {side} (Shift: 50 mm)", { side: t(name).toLowerCase() })}
                 onClick={(e) => nudge(i, dx * (e.shiftKey ? 50 : 5), dy * (e.shiftKey ? 50 : 5))}
               >
-                {arrow} {name}
+                {arrow} {t(name)}
               </button>
             ))}
           </div>
@@ -124,20 +126,19 @@ export default function OpeningsEditor({ piece, onPatch }: { piece: Piece; onPat
       <div className="opening-add">
         {(
           [
-            ["sink", "Sink"],
-            ["tap", "Tap hole"],
-            ["hob", "Hob"],
-            ["custom", "Other"],
+            ["sink", msg("Sink")],
+            ["tap", msg("Tap hole")],
+            ["hob", msg("Hob")],
+            ["custom", msg("Other")],
           ] as const
         ).map(([k, label]) => (
-          <button key={k} type="button" onClick={() => save([...list, preset(piece, k)])}>
-            <Plus size={14} /> {label}
+          <button key={k} type="button" onClick={() => save([...list, preset(piece, k, t)])}>
+            <Plus size={14} /> {t(label)}
           </button>
         ))}
       </div>
       <p className="hint">
-        Distances run from the chosen piece edge to the edge of the opening. Back is the wall side, front the bottom edge in
-        the drawings.
+        {t("Distances run from the chosen piece edge to the edge of the opening. Back is the wall side, front the bottom edge in the drawings.")}
       </p>
     </div>
   );

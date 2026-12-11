@@ -4,7 +4,7 @@
  * The owner uploads them on /admin (in 4 MB pieces, so the web host's upload
  * limit does not matter) and publishes a version. Files live in the data
  * folder under downloads/, described by downloads/manifest.json:
- *   { version, notes, published, windows, macArm, macIntel, sizes, sha256 }
+ *   { version, notes, published, windows, macArm, macIntel, macLegacy, sizes, sha256 }
  * Downloads stream from disk (resumable), and the desktop app's update check
  * reads the version.
  */
@@ -15,6 +15,8 @@ export const PLATFORMS = {
   windows: { field: "windows", label: "Windows", ext: [".exe"] },
   "mac-arm": { field: "macArm", label: "Mac (Apple Silicon)", ext: [".dmg", ".zip"] },
   "mac-intel": { field: "macIntel", label: "Mac (Intel)", ext: [".dmg", ".zip"] },
+  // Older Macs that stop at macOS 11 Big Sur (all Intel): built with Electron 37.
+  "mac-legacy": { field: "macLegacy", label: "Mac (macOS 11)", ext: [".dmg", ".zip"] },
 } as const;
 export type Platform = keyof typeof PLATFORMS;
 type Field = (typeof PLATFORMS)[Platform]["field"];
@@ -26,6 +28,7 @@ export type Manifest = {
   windows?: string;
   macArm?: string;
   macIntel?: string;
+  macLegacy?: string;
   sizes?: Partial<Record<Field, number>>;
   sha256?: Partial<Record<Field, string>>;
 };
@@ -123,7 +126,7 @@ export async function publish(version: string, notes: string, files: Partial<Rec
   }
   await store.put(MANIFEST, JSON.stringify(next, null, 2), "application/json");
   // Remove installers no version points to any more.
-  const keep = new Set([next.windows, next.macArm, next.macIntel].filter(Boolean));
+  const keep = new Set([next.windows, next.macArm, next.macIntel, next.macLegacy].filter(Boolean));
   for (const entry of await fs.promises.readdir(file("downloads")).catch(() => [] as string[])) {
     if (entry === "manifest.json" || entry.startsWith(".") || entry.endsWith(".meta.json") || keep.has(entry)) continue;
     await fs.promises.unlink(file("downloads/" + entry)).catch(() => undefined);

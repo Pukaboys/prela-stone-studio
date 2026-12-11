@@ -13,6 +13,7 @@
  * Older backups (a bare Project) still open; their photos are reported as
  * missing if this copy does not have them.
  */
+import { msg } from "@/lib/msg";
 import { validProject, type Project } from "@/lib/model";
 
 const FORMAT = "jeo-stone-studio-backup";
@@ -42,7 +43,7 @@ function toDataUrl(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(Error("Could not read a slab photo."));
+    reader.onerror = () => reject(Error(msg("Could not read a slab photo.")));
     reader.readAsDataURL(blob);
   });
 }
@@ -53,7 +54,7 @@ export async function createBackup(project: Project): Promise<Blob> {
   await Promise.all(
     photoUrls(project).map(async (url) => {
       const res = await fetch(url);
-      if (!res.ok) throw Error("A slab photo is missing from this copy, so it cannot be included in the backup.");
+      if (!res.ok) throw Error(msg("A slab photo is missing from this copy, so it cannot be included in the backup."));
       images[url] = await toDataUrl(await res.blob());
     }),
   );
@@ -95,12 +96,12 @@ export async function restoreBackup(text: string): Promise<{ project: Project; m
   try {
     data = JSON.parse(text);
   } catch {
-    throw Error("This file is not a project backup.");
+    throw Error(msg("This file is not a project backup."));
   }
   const isBackup = !!data && typeof data === "object" && FORMATS.includes((data as BackupFile).format);
   const project = (isBackup ? (data as BackupFile).project : data) as Project;
   const images = isBackup ? ((data as BackupFile).images ?? {}) : {};
-  if (!validProject(project)) throw Error("Invalid project backup.");
+  if (!validProject(project)) throw Error(msg("This file is not a project backup."));
 
   // Upload each embedded photo once, then point the slabs at the new copies.
   const moved = new Map<string, string>();

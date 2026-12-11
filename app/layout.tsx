@@ -6,6 +6,8 @@ export const metadata: Metadata = {
   description:
     "Plan marble slab cuts, match veins across assembled pieces, and review the finished surface in 2D and 3D before cutting.",
   applicationName: "Jeo Stone Studio",
+  // The website was designed and built by JeoTech.
+  authors: [{ name: "JeoTech" }],
   other: {
     "codex-preview": "development",
   },

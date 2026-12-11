@@ -1,6 +1,6 @@
 import { activityFor, fillEarlierHistory, logActivity } from "@/lib/activity";
-import { applyPayment, getAccount, listAccounts, publicAccount, saveAccount, sameOriginJson, type Account } from "@/lib/accounts";
-import { adminAccess } from "@/lib/admin";
+import { applyPayment, getAccount, makeLinkToken, ownerStatus, publicAccount, saveAccount, sameOriginJson, type Account } from "@/lib/accounts";
+import { adminAccess, listCustomers } from "@/lib/admin";
 import { audit, recentAudit } from "@/lib/audit";
 import { paymentEmail, siteUrl } from "@/lib/emails";
 import { body, err, ok } from "@/lib/http";
@@ -12,15 +12,17 @@ import { planById } from "@/lib/plans";
  * on licences after they pay. GET lists accounts and the activity log;
  * POST { accountId, action: "grant", plan, amount, note } adds a paid plan,
  * { action: "end" } ends the licence now, { action: "signout" } signs the
- * customer out of every browser. Every action is written to the activity log.
+ * customer out of every browser, { action: "reset" } makes a one-time link
+ * with which a customer who forgot the password sets a new one. Every action is written to the activity log.
  */
-const row = (a: Account) => ({ ...publicAccount(a), createdAt: a.createdAt });
+const row = (a: Account) => ({ ...publicAccount(a), createdAt: a.createdAt, resetAsked: a.resetAsked });
+const RESET_HOURS = 24;
 const day = (iso: string) => iso.slice(0, 10);
 
 export async function GET(req: Request) {
   const me = await adminAccess(req);
   if (me instanceof Response) return me;
-  const all = await listAccounts();
+  const all = await listCustomers();
   await fillEarlierHistory(all);
   // The newest few events of each customer, shown in their row.
   const recent = await Promise.all(all.map(async (a) => (await activityFor(a.id, 3)).slice(0, 3)));
@@ -34,7 +36,7 @@ export async function POST(req: Request) {
   const by = me.account.email;
   const b = await body<{ accountId: string; action: string; plan: string; amount: string; note: string; notify: boolean }>(req);
   const a = await getAccount(String(b.accountId ?? ""));
-  if (!a) return err(404, "No such account.");
+  if (!a || (await ownerStatus(a)) === "owner") return err(404, "No such customer.");
 
   if (b.action === "grant") {
     const plan = planById(b.plan);
@@ -64,6 +66,14 @@ export async function POST(req: Request) {
     await logActivity(req, a, "Signed out of every browser by the owner", { by });
     await audit(req, by, "Signed out of every browser", a.email, `${count} browser${count === 1 ? "" : "s"}`);
     return ok({ account: row(a) });
+  }
+  if (b.action === "reset") {
+    const site = await siteUrl();
+    if (!site) return err(503, "Set SITE_URL on the server first: the link needs the website address.");
+    const url = `${site}/reset?token=${encodeURIComponent(await makeLinkToken("handover", a, RESET_HOURS))}`;
+    await logActivity(req, a, "Password reset link created by the owner", { by, detail: `works once, for ${RESET_HOURS} hours` });
+    await audit(req, by, "Created password reset link", a.email, `works once, for ${RESET_HOURS} hours`);
+    return ok({ account: row(a), url, hours: RESET_HOURS });
   }
   return err(400, "Unknown action.");
 }

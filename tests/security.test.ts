@@ -35,7 +35,7 @@ function req(path: string, o: { body?: unknown; raw?: BodyInit; cookie?: string;
 }
 const cookieOf = (r: Response) => (r.headers.get("set-cookie") ?? "").split(";")[0];
 async function newUser(email: string, pw = "slab-planner-2026") {
-  const r = await signup.POST(req("auth/signup", { body: { email, password: pw } }));
+  const r = await signup.POST(req("auth/signup", { body: { acceptTerms: true, email, password: pw } }));
   expect(r.status).toBe(200);
   return cookieOf(r);
 }

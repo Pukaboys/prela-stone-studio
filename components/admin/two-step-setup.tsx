@@ -1,14 +1,10 @@
 "use client";
-/** Two-step login screens for the admin page: first setup, and entering a code. */
+/** Two-step login screens for the admin page: first setup, or a new phone. */
 import qrcode from "qrcode-generator";
 import { useState } from "react";
+import { postJson } from "@/components/admin/api";
 
-async function call(data: unknown) {
-  const r = await fetch("/api/admin/2fa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-  const json = (await r.json().catch(() => ({}))) as Record<string, unknown> & { error?: string };
-  if (!r.ok) throw new Error(json.error ?? `Request failed (${r.status}).`);
-  return json;
-}
+const call = (data: unknown) => postJson<Record<string, unknown>>("2fa", data);
 
 function qrDataUrl(text: string) {
   const qr = qrcode(0, "M");
@@ -17,20 +13,11 @@ function qrDataUrl(text: string) {
   return qr.createDataURL(5, 4);
 }
 
-function CodeInput({ value, onChange, allowRecovery }: { value: string; onChange: (v: string) => void; allowRecovery?: boolean }) {
+function CodeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <label className="auth-field">
-      <span>{allowRecovery ? "6-digit code (or a recovery code)" : "6-digit code from the app"}</span>
-      <input
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        inputMode={allowRecovery ? "text" : "numeric"}
-        autoComplete="one-time-code"
-        maxLength={allowRecovery ? 12 : 6}
-        required
-        autoFocus
-        className="code-input"
-      />
+      <span>6-digit code from the app</span>
+      <input value={value} onChange={(e) => onChange(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={6} required autoFocus className="code-input" />
     </label>
   );
 }
@@ -134,42 +121,5 @@ export function TwoStepSetup({ onDone, replacing = false }: { onDone: () => void
         </form>
       )}
     </section>
-  );
-}
-
-/** Code (or recovery code) to unlock the admin page in this browser. */
-export function TwoStepCode({ onDone }: { onDone: () => void }) {
-  const [code, setCode] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  return (
-    <form
-      className="account-card twostep"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        setBusy(true);
-        setError("");
-        try {
-          await call({ action: "verify", code });
-          onDone();
-        } catch (err) {
-          setError(err instanceof Error ? err.message : String(err));
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      <h2>Two-step login</h2>
-      <p className="muted">Open your authenticator app and enter the code for Jeo Stone Studio. This browser then stays unlocked for 12 hours.</p>
-      <CodeInput value={code} onChange={setCode} allowRecovery />
-      {error && (
-        <p className="auth-error" role="alert">
-          {error}
-        </p>
-      )}
-      <button className="btn btn-primary" disabled={busy}>
-        {busy ? "Checking…" : "Unlock"}
-      </button>
-    </form>
   );
 }

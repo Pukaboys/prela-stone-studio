@@ -9,6 +9,7 @@ import { rotateOnSlab, slabAngleOf, type Piece, type Project, type Slab } from "
 import { SHAPE_LABEL } from "@/lib/shapes";
 import type { DialogId } from "@/lib/studio-config";
 
+import { useT } from "@/lib/i18n";
 export default function Inspector({
   project: pr,
   piece,
@@ -30,19 +31,20 @@ export default function Inspector({
   duplicatePiece: (piece: Piece) => void;
   deletePiece: (piece: Piece) => void;
 }) {
+  const t = useT();
   return (
     <aside className="inspector">
       <div className="panelhead">
-        <h2>Piece properties</h2>
+        <h2>{t("Piece properties")}</h2>
         <SlidersHorizontal size={17} />
       </div>
       {piece ? (
         <>
           <div className="selectionlabel">
-            <span style={{ background: piece.color }} /> SELECTED PIECE
+            <span style={{ background: piece.color }} /> {t("SELECTED PIECE")}
           </div>
           <label className="field">
-            <span>Name</span>
+            <span>{t("Name")}</span>
             <input
               value={piece.name}
               onChange={(e) => patch({ name: e.target.value.slice(0, 60) })}
@@ -51,39 +53,38 @@ export default function Inspector({
           <button className="shape-entry" onClick={() => setDialog("shape")}>
             <ShapeThumb piece={piece} size={46} />
             <span>
-              <b>{SHAPE_LABEL[piece.shape?.kind ?? "rect"]}</b>
-              <small>Edit shape, corners and curves</small>
+              <b>{t(SHAPE_LABEL[piece.shape?.kind ?? "rect"])}</b>
+              <small>{t("Edit shape, corners and curves")}</small>
             </span>
             <ArrowUpRight size={15} />
           </button>
           {piece.shape?.kind === "bend" ? (
             <p className="hint">
-              Size {piece.w} × {piece.h} mm, set by the curved band&apos;s
-              values in the shape editor.
+              {t("Size {size} mm, set by the curved band in the shape editor.", { size: `${piece.w} × ${piece.h}` })}
             </p>
           ) : (
           <div className="twocol">
             <Num
-              label="Width"
+              label={t("Width")}
               value={piece.w}
               min={10}
               onChange={(w) => patch({ w })}
             />
             <Num
-              label="Height"
+              label={t("Height")}
               value={piece.h}
               min={10}
               onChange={(h) => patch({ h })}
             />
           </div>
           )}
-          <h3>Position on slab</h3>
+          <h3>{t("Position on slab")}</h3>
           {piece.slab !== slab.id && (
             <button
               className="fullbutton"
               onClick={() => moveToSlab(piece, slab.id)}
             >
-              Move to selected slab
+              {t("Move to selected slab")}
             </button>
           )}
           <div className="twocol">
@@ -92,7 +93,7 @@ export default function Inspector({
           </div>
           <div className="slab-angle">
             <Num
-              label="Angle on slab"
+              label={t("Angle on slab")}
               unit="°"
               min={-180}
               max={180}
@@ -101,7 +102,7 @@ export default function Inspector({
             />
             <button
               type="button"
-              title="Reset the angle to 0°"
+              title={t("Reset the angle to 0°")}
               disabled={!slabAngleOf(piece)}
               onClick={() => patch(rotateOnSlab(piece, 0))}
             >
@@ -109,42 +110,43 @@ export default function Inspector({
             </button>
           </div>
           <p className="hint">
-            Scroll over the piece on the slab to rotate it: 5° per step,
-            Shift for 1°, Ctrl for 15°.
+            {t("Scroll over the piece on the slab to rotate it: 5° per step, Shift for 1°, Ctrl for 15°.")}
           </p>
-          <h3>Edge cuts</h3>
+          <h3>{t("Edge cuts")}</h3>
           <EdgeCutsEditor
             piece={piece}
             thickness={pr.slabs.find((x) => x.id === piece.slab)?.thickness ?? 20}
             onPatch={patch}
           />
-          <h3>Assembly position</h3>
+          <h3>{t("Assembly position")}</h3>
           <div className="twocol">
             <Num
               label="X"
               value={piece.ax}
+              min={-20000}
               max={50000}
               onChange={(ax) => patch({ ax })}
             />
             <Num
               label="Y"
               value={piece.ay}
+              min={-20000}
               max={50000}
               onChange={(ay) => patch({ ay })}
             />
           </div>
           <Num
-            label="Z height"
+            label={t("Z height")}
             value={piece.az ?? 0}
             max={50000}
             onChange={(az) => patch({ az })}
           />
-          <h3>Assembly rotation</h3>
+          <h3>{t("Assembly rotation")}</h3>
           <div className="twocol">
             {(["rx", "ry", "rz"] as const).map((key, i) => (
               <Num
                 key={key}
-                label={["X tilt", "Y tilt", "Z turn"][i]}
+                label={[t("X tilt"), t("Y tilt"), t("Z turn")][i]}
                 value={piece[key] ?? 0}
                 min={-360}
                 max={360}
@@ -157,25 +159,24 @@ export default function Inspector({
             className="fullbutton"
             onClick={() => patch({ rx: 0, ry: 0, rz: 0 })}
           >
-            Reset assembly rotation
+            {t("Reset assembly rotation")}
           </button>
           <p className="hint">
-            Z is vertical height. Rotation is around the piece origin; X/Y
-            tilt it upright and Z turns it on the assembly plane.
+            {t("Z is vertical height. Rotation is around the piece origin; X/Y tilt it upright and Z turns it on the assembly plane.")}
           </p>
-          <h3>Openings</h3>
+          <h3>{t("Openings")}</h3>
           <OpeningsEditor piece={piece} onPatch={patch} />
           <div className="pieceactions">
             <button
-              title="Duplicate piece (Ctrl+D)"
+              title={t("Duplicate piece (Ctrl+D)")}
               onClick={() => duplicatePiece(piece)}
             >
-              <Copy size={15} /> Duplicate
+              <Copy size={15} /> {t("Duplicate")}
             </button>
             <button
               className="danger"
-              title="Delete piece (Del)"
-              aria-label="Delete selected piece"
+              title={t("Delete piece (Del)")}
+              aria-label={t("Delete selected piece")}
               onClick={() => deletePiece(piece)}
             >
               <Trash2 size={16} />
@@ -183,29 +184,31 @@ export default function Inspector({
           </div>
         </>
       ) : (
-        <p className="hint">Select a piece on the slab or add a new one.</p>
+        <p className="hint">{t("Select a piece on the slab or add a new one.")}</p>
       )}
       <div className="cutsettings">
-          <h3>Global cutting parameters</h3>
+          <h3>{t("Global cutting parameters")}</h3>
         <div className="twocol">
           <Num
-              label="Saw thickness"
+              label={t("Saw thickness")}
             value={pr.kerf}
             max={500}
             onChange={(kerf) => change((p) => ({ ...p, kerf }))}
           />
           <Num
-            label="Edge trim"
+            label={t("Edge trim")}
             value={pr.margin}
             max={500}
             onChange={(margin) => change((p) => ({ ...p, margin }))}
           />
         </div>
-        <button className="textbutton" onClick={() => setDialog("defects")}>
-          Manage slab defects <ArrowUpRight size={14} />
-        </button>
+        {slab.id && (
+          <button className="textbutton" onClick={() => setDialog("defects")}>
+            {t("Manage slab defects")} <ArrowUpRight size={14} />
+          </button>
+        )}
         <button className="textbutton" onClick={() => setDialog("settings")}>
-          More cutting rules and settings <ArrowUpRight size={14} />
+          {t("More cutting rules and settings")} <ArrowUpRight size={14} />
         </button>
       </div>
     </aside>

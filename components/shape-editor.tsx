@@ -24,14 +24,15 @@ import {
   type ShapeKind,
 } from "@/lib/shapes";
 
+import { msg, useT } from "@/lib/i18n";
 type Draft = Piece;
 
 const KINDS: ShapeKind[] = ["rect", "ellipse", "arch", "bend", "polygon"];
 const PRESETS: { name: string; points: Pt[] }[] = [
-  { name: "L shape", points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0.6, y: 1 }, { x: 0.6, y: 0.4 }, { x: 0, y: 0.4 }] },
-  { name: "Trapezoid", points: [{ x: 0.2, y: 0 }, { x: 0.8, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }] },
-  { name: "Triangle", points: [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }] },
-  { name: "Hexagon", points: [0, 1, 2, 3, 4, 5].map((i) => ({ x: 0.5 + 0.5 * Math.cos((Math.PI / 3) * i), y: 0.5 + 0.5 * Math.sin((Math.PI / 3) * i) })) },
+  { name: msg("L shape"), points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0.6, y: 1 }, { x: 0.6, y: 0.4 }, { x: 0, y: 0.4 }] },
+  { name: msg("Trapezoid"), points: [{ x: 0.2, y: 0 }, { x: 0.8, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }] },
+  { name: msg("Triangle"), points: [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }] },
+  { name: msg("Hexagon"), points: [0, 1, 2, 3, 4, 5].map((i) => ({ x: 0.5 + 0.5 * Math.cos((Math.PI / 3) * i), y: 0.5 + 0.5 * Math.sin((Math.PI / 3) * i) })) },
 ];
 const BEND_DEFAULT = { kind: "bend", band: 300, radius: 400, angle: 90, legA: 300, legB: 300 } as const;
 
@@ -59,15 +60,16 @@ function CornerControl({
   onChange: (c: Corner) => void;
   onAll: () => void;
 }) {
+  const t = useT();
   return (
     <div className="corner-control">
       <div className="corner-head">
         <b>{name}</b>
-        <button type="button" className="quiet" onClick={onAll} title="Use this corner on all four corners">
-          Apply to all
+        <button type="button" className="quiet" onClick={onAll} title={t("Use this corner on all four corners")}>
+          {t("Apply to all")}
         </button>
       </div>
-      <div className="seg3" role="radiogroup" aria-label={`${name} corner`}>
+      <div className="seg3" role="radiogroup" aria-label={t("{corner}: corner", { corner: name })}>
         {(
           [
             ["square", "Square"],
@@ -89,7 +91,7 @@ function CornerControl({
           </button>
         ))}
       </div>
-      {corner.type === "radius" && <Num compact label={`${name} radius`} value={corner.r} onChange={(r) => onChange({ type: "radius", r })} />}
+      {corner.type === "radius" && <Num compact label={t("{corner}: radius", { corner: name })} value={corner.r} onChange={(r) => onChange({ type: "radius", r })} />}
       {corner.type === "chamfer" && <ChamferControl name={name} corner={corner} onChange={onChange} />}
     </div>
   );
@@ -112,21 +114,22 @@ function ChamferControl({
   corner: Extract<Corner, { type: "chamfer" }>;
   onChange: (c: Corner) => void;
 }) {
+  const t = useT();
   const angle = chamferAngle(corner);
   const withAngle = (x: number, deg: number) => ({ type: "chamfer" as const, x, y: round1(x * Math.tan((deg * Math.PI) / 180)) });
   return (
     <div className="chamfer-control">
       <div className="chamfer-fields">
-        <Num label="Along X" value={corner.x} min={0} onChange={(x) => onChange(angle > 0 && angle < 90 ? withAngle(x, angle) : { ...corner, x })} />
-        <Num label="Along Y" value={corner.y} min={0} onChange={(y) => onChange({ ...corner, y })} />
+        <Num label={t("Along X")} value={corner.x} min={0} onChange={(x) => onChange(angle > 0 && angle < 90 ? withAngle(x, angle) : { ...corner, x })} />
+        <Num label={t("Along Y")} value={corner.y} min={0} onChange={(y) => onChange({ ...corner, y })} />
       </div>
       <div className="chamfer-angle">
-        <Num label="Angle" unit="°" value={angle} min={1} max={89} onChange={(deg) => onChange(withAngle(corner.x || 100, deg))} />
+        <Num label={t("Angle")} unit="°" value={angle} min={1} max={89} onChange={(deg) => onChange(withAngle(corner.x || 100, deg))} />
       <button
         type="button"
         className={"chamfer-45" + (angle === 45 ? " on" : "")}
         aria-pressed={angle === 45}
-        title={`Make the ${name.toLowerCase()} chamfer exactly 45° (Y = X)`}
+        title={t("Make the {corner} chamfer exactly 45° (Y = X)", { corner: name.toLowerCase() })}
         onClick={() => onChange({ ...corner, y: corner.x })}
       >
         45°
@@ -145,6 +148,7 @@ export default function ShapeEditor({
   onApply: (values: Pick<Piece, "w" | "h" | "shape">) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const [d, setD] = useState<Draft>({ ...piece });
   const [scanning, setScanning] = useState(false);
   const [active, setActive] = useState<number | null>(null);
@@ -222,11 +226,11 @@ export default function ShapeEditor({
 
   return (
     <div className="shape-editor">
-      <div className="shape-kinds" role="radiogroup" aria-label="Shape">
+      <div className="shape-kinds" role="radiogroup" aria-label={t("Shape")}>
         {KINDS.map((k) => (
           <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => switchKind(k)}>
             <KindIcon kind={k} />
-            {SHAPE_LABEL[k]}
+            {t(SHAPE_LABEL[k])}
           </button>
         ))}
       </div>
@@ -244,7 +248,7 @@ export default function ShapeEditor({
             onPointerUp={() => (drag.current = null)}
             onPointerLeave={() => (drag.current = null)}
             role="img"
-            aria-label={`${SHAPE_LABEL[kind]} preview, ${d.w} by ${d.h} millimetres`}
+            aria-label={`${t(SHAPE_LABEL[kind])}, ${d.w} × ${d.h} mm`}
           >
             <rect x={0} y={0} width={d.w} height={d.h} className="shape-box" style={{ strokeWidth: font * 0.08 }} />
             <path d={pathD(outline) + holes.map(pathD).join("")} fillRule="evenodd" className="shape-fill" style={{ strokeWidth: font * 0.12 }} />
@@ -254,7 +258,7 @@ export default function ShapeEditor({
               <text x={d.w / 2} y={-pad * 0.6} textAnchor="middle">{d.w} mm</text>
               <line x1={-pad * 0.45} y1={0} x2={-pad * 0.45} y2={d.h} />
               <text transform={`translate(${-pad * 0.6} ${d.h / 2}) rotate(-90)`} textAnchor="middle">{d.h} mm</text>
-              <text x={d.w / 2} y={d.h + pad * 0.7} textAnchor="middle" className="shape-side">Front</text>
+              <text x={d.w / 2} y={d.h + pad * 0.7} textAnchor="middle" className="shape-side">{t("Front")}</text>
             </g>
             {kind === "polygon" &&
               points.map((p, i) => {
@@ -270,7 +274,7 @@ export default function ShapeEditor({
                     style={{ strokeWidth: font * 0.6 }}
                     onDoubleClick={(e) => insertPoint(i, e)}
                   >
-                    <title>Double-click to add a point</title>
+                    <title>{t("Double-click to add a point")}</title>
                   </line>
                 );
               })}
@@ -284,7 +288,7 @@ export default function ShapeEditor({
                   className={"shape-point" + (active === i ? " active" : "")}
                   tabIndex={0}
                   role="button"
-                  aria-label={`Point ${i + 1}`}
+                  aria-label={t("Point {n}", { n: i + 1 })}
                   onPointerDown={(e) => {
                     e.currentTarget.ownerSVGElement?.setPointerCapture(e.pointerId);
                     drag.current = i;
@@ -298,8 +302,8 @@ export default function ShapeEditor({
           </svg>
           <p className="hint">
             {kind === "polygon"
-              ? "Drag points to shape the piece. Double-click an edge to add a point; select a point and press Delete to remove it."
-              : `Finished area ${(pieceArea(d) / 1e6).toFixed(3)} m² · the bottom edge is the front.`}
+              ? t("Drag points to shape the piece. Double-click an edge to add a point; select a point and press Delete to remove it.")
+              : t("Finished area {area} m² · the bottom edge is the front.", { area: (pieceArea(d) / 1e6).toFixed(3) })}
           </p>
         </div>
 
@@ -307,11 +311,11 @@ export default function ShapeEditor({
           {kind !== "bend" && (
             <div className="twocol">
               {kind === "ellipse" && d.w === d.h ? (
-                <Num label="Diameter" value={d.w} min={10} onChange={(n) => set({ w: n, h: n })} />
+                <Num label={t("Diameter")} value={d.w} min={10} onChange={(n) => set({ w: n, h: n })} />
               ) : (
                 <>
-                  <Num label="Width" value={d.w} min={10} onChange={(w) => set({ w })} />
-                  <Num label="Height" value={d.h} min={10} onChange={(h) => set({ h })} />
+                  <Num label={t("Width")} value={d.w} min={10} onChange={(w) => set({ w })} />
+                  <Num label={t("Height")} value={d.h} min={10} onChange={(h) => set({ h })} />
                 </>
               )}
             </div>
@@ -319,8 +323,7 @@ export default function ShapeEditor({
 
           {kind === "ellipse" && (
             <label className="check">
-              <input type="checkbox" checked={d.w === d.h} onChange={(e) => e.target.checked && set({ h: d.w })} /> Circle (equal
-              width and height)
+              <input type="checkbox" checked={d.w === d.h} onChange={(e) => e.target.checked && set({ h: d.w })} /> {t("Circle (equal width and height)")}
             </label>
           )}
 
@@ -329,7 +332,7 @@ export default function ShapeEditor({
               {[0, 1, 3, 2].map((i) => (
                 <CornerControl
                   key={i}
-                  name={CORNER_NAMES[i]}
+                  name={t(CORNER_NAMES[i])}
                   corner={corners[i]}
                   onChange={(c) => setCorner(i, c)}
                   onAll={() => setShape({ kind: "rect", corners: [corners[i], corners[i], corners[i], corners[i]] })}
@@ -340,13 +343,13 @@ export default function ShapeEditor({
 
           {kind === "arch" && d.shape?.kind === "arch" && (
             <>
-              <Num label="Curve height (rise)" value={d.shape.rise} max={d.h} onChange={(rise) => setShape({ kind: "arch", rise })} />
+              <Num label={t("Curve height (rise)")} value={d.shape.rise} max={d.h} onChange={(rise) => setShape({ kind: "arch", rise })} />
               <div className="preset-row">
                 <button type="button" onClick={() => setShape({ kind: "arch", rise: Math.min(d.h, Math.round(d.w / 2)) })}>
-                  Half circle
+                  {t("Half circle")}
                 </button>
                 <button type="button" onClick={() => setShape({ kind: "arch", rise: d.h })}>
-                  Full height
+                  {t("Full height")}
                 </button>
               </div>
             </>
@@ -355,16 +358,16 @@ export default function ShapeEditor({
           {kind === "bend" && d.shape?.kind === "bend" && (
             <>
               <div className="twocol">
-                <Num label="Band width" value={d.shape.band} min={1} onChange={(band) => setShape({ ...(d.shape as typeof BEND_DEFAULT), band })} />
-                <Num label="Inner radius" value={d.shape.radius} onChange={(radius) => setShape({ ...(d.shape as typeof BEND_DEFAULT), radius })} />
-                <Num label="Turn angle" unit="°" value={d.shape.angle} min={1} max={180} onChange={(angle) => setShape({ ...(d.shape as typeof BEND_DEFAULT), angle })} />
+                <Num label={t("Band width")} value={d.shape.band} min={1} onChange={(band) => setShape({ ...(d.shape as typeof BEND_DEFAULT), band })} />
+                <Num label={t("Inner radius")} value={d.shape.radius} onChange={(radius) => setShape({ ...(d.shape as typeof BEND_DEFAULT), radius })} />
+                <Num label={t("Turn angle")} unit="°" value={d.shape.angle} min={1} max={180} onChange={(angle) => setShape({ ...(d.shape as typeof BEND_DEFAULT), angle })} />
                 <span />
-                <Num label="Straight start" value={d.shape.legA} onChange={(legA) => setShape({ ...(d.shape as typeof BEND_DEFAULT), legA })} />
-                <Num label="Straight end" value={d.shape.legB} onChange={(legB) => setShape({ ...(d.shape as typeof BEND_DEFAULT), legB })} />
+                <Num label={t("Straight start")} value={d.shape.legA} onChange={(legA) => setShape({ ...(d.shape as typeof BEND_DEFAULT), legA })} />
+                <Num label={t("Straight end")} value={d.shape.legB} onChange={(legB) => setShape({ ...(d.shape as typeof BEND_DEFAULT), legB })} />
               </div>
               {natural && (
                 <p className="hint">
-                  Overall size {natural.w} × {natural.h} mm (follows from the values above).
+                  {t("Overall size {size} mm (follows from the values above).", { size: natural.w + " × " + natural.h })}
                 </p>
               )}
             </>
@@ -373,24 +376,24 @@ export default function ShapeEditor({
           {kind === "polygon" && (
             <>
               <button type="button" className="primary scan-button" onClick={() => setScanning(true)}>
-                <ScanLine /> Scan shape from photo
+                <ScanLine /> {t("Scan shape from photo")}
               </button>
               <div className="preset-row">
                 {PRESETS.map((p) => (
                   <button key={p.name} type="button" onClick={() => setPoints(p.points)}>
-                    {p.name}
+                    {t(p.name)}
                   </button>
                 ))}
               </div>
               <div className="preset-row">
-                <button type="button" onClick={() => transform((p) => ({ x: 1 - p.x, y: p.y }))} title="Mirror left–right">
-                  <FlipHorizontal2 size={15} /> Mirror
+                <button type="button" onClick={() => transform((p) => ({ x: 1 - p.x, y: p.y }))} title={t("Mirror left–right")}>
+                  <FlipHorizontal2 size={15} /> {t("Mirror")}
                 </button>
-                <button type="button" onClick={() => transform((p) => ({ x: p.x, y: 1 - p.y }))} title="Mirror front–back">
-                  <FlipVertical2 size={15} /> Flip
+                <button type="button" onClick={() => transform((p) => ({ x: p.x, y: 1 - p.y }))} title={t("Mirror front–back")}>
+                  <FlipVertical2 size={15} /> {t("Flip")}
                 </button>
-                <button type="button" onClick={() => transform((p) => ({ x: 1 - p.y, y: p.x }), true)} title="Rotate the shape 90°">
-                  <RotateCw size={15} /> Rotate 90°
+                <button type="button" onClick={() => transform((p) => ({ x: 1 - p.y, y: p.x }), true)} title={t("Rotate the shape 90°")}>
+                  <RotateCw size={15} /> {t("Rotate 90°")}
                 </button>
                 <button
                   type="button"
@@ -398,10 +401,10 @@ export default function ShapeEditor({
                   disabled={active === null || points.length <= 3}
                   onClick={() => active !== null && removePoint(active)}
                 >
-                  <Trash2 size={15} /> Point
+                  <Trash2 size={15} /> {t("Point")}
                 </button>
               </div>
-              <p className="hint">{points.length} points. Width and height scale the whole shape.</p>
+              <p className="hint">{t("{n} points. Width and height scale the whole shape.", { n: points.length })}</p>
             </>
           )}
         </div>
@@ -409,7 +412,7 @@ export default function ShapeEditor({
 
       <div className="dialog-actions">
         <button type="button" onClick={onCancel}>
-          Cancel
+          {t("Cancel")}
         </button>
         <button
           type="button"
@@ -419,7 +422,7 @@ export default function ShapeEditor({
             onApply({ w: done.w, h: done.h, shape: done.shape?.kind === "rect" && !done.shape.corners ? undefined : done.shape });
           }}
         >
-          Apply shape
+          {t("Apply shape")}
         </button>
       </div>
     </div>

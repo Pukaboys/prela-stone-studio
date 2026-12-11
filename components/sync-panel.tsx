@@ -7,13 +7,16 @@
 import { useEffect, useState } from "react";
 import { CloudDownload, CloudUpload } from "lucide-react";
 
+import { msg, useT } from "@/lib/i18n";
 type Status = { available: boolean; connected?: boolean; url?: string | null; email?: string | null };
 type Remote = { id: string; name: string; updated: string };
 
-async function call(body: object) {
+/** `ask` is shown when both copies may hold changes; null when the user keeps things as they are. */
+async function call(body: object, ask?: string): Promise<Record<string, unknown> | null> {
   const r = await fetch("/api/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const data = (await r.json().catch(() => ({}))) as { error?: string } & Record<string, unknown>;
-  if (!r.ok || data.error) throw Error(data.error ?? `Sync failed (${r.status}).`);
+  const data = (await r.json().catch(() => ({}))) as { error?: string; conflict?: boolean } & Record<string, unknown>;
+  if (data.conflict && ask) return confirm(ask) ? call({ ...body, force: true }) : null;
+  if (!r.ok || data.error) throw Error(data.error ?? msg("Something went wrong. Please try again."));
   return data;
 }
 
@@ -28,6 +31,7 @@ export default function SyncPanel({
   onDownloaded: (id: string) => void;
   notify: (kind: "success" | "error", text: string) => void;
 }) {
+  const t = useT();
   const [status, setStatus] = useState<Status | null>(null);
   const [remote, setRemote] = useState<Remote[] | null>(null);
   const [busy, setBusy] = useState("");
@@ -54,13 +58,13 @@ export default function SyncPanel({
 
   return (
     <section className="sync">
-      <h3>Website sync</h3>
+      <h3>{t("Website sync")}</h3>
       {!status.connected ? (
-        <p className="hint">Sign in to the app with your account to upload projects to the online studio.</p>
+        <p className="hint">{t("Sign in to the app with your account to upload projects to the online studio.")}</p>
       ) : (
         <>
           <p className="sync-status">
-            Online studio of <b>{status.email ?? "your account"}</b>
+            {t("Online studio of")} <b>{status.email ?? t("your account")}</b>
           </p>
           <div className="sync-actions">
             <button
@@ -69,20 +73,21 @@ export default function SyncPanel({
                 run("push", async () => {
                   const id = await saveCurrent();
                   if (!id) return;
-                  const r = await call({ action: "push", id });
-                  notify("success", `Uploaded to the website with ${r.photos} photo${r.photos === 1 ? "" : "s"}.`);
+                  const r = await call({ action: "push", id }, t("The website has a different version of this project. Replace it with the one on this computer?"));
+                  if (!r) return;
+                  notify("success", t("Uploaded to the website with its photos ({n}).", { n: r.photos as number }));
                 })
               }
             >
-              <CloudUpload size={16} /> {busy === "push" ? "Uploading…" : "Upload this project"}
+              <CloudUpload size={16} /> {busy === "push" ? t("Uploading…") : t("Upload this project")}
             </button>
             <button disabled={!!busy} onClick={refresh}>
-              <CloudDownload size={16} /> {busy === "list" ? "Loading…" : remote ? "Refresh website projects" : "Show website projects"}
+              <CloudDownload size={16} /> {busy === "list" ? t("Loading…") : remote ? t("Refresh website projects") : t("Show website projects")}
             </button>
           </div>
           {remote && (
             <ul className="sync-list">
-              {remote.length === 0 && <li className="hint">No projects on the website yet.</li>}
+              {remote.length === 0 && <li className="hint">{t("No projects on the website yet.")}</li>}
               {remote.map((p) => (
                 <li key={p.id}>
                   <span>
@@ -93,13 +98,14 @@ export default function SyncPanel({
                     disabled={!!busy}
                     onClick={() =>
                       run("pull:" + p.id, async () => {
-                        await call({ action: "pull", id: p.id });
-                        notify("success", `Downloaded “${p.name}”.`);
+                        const r = await call({ action: "pull", id: p.id }, t("This computer has a different version of “{name}”. Replace it with the one from the website?", { name: p.name }));
+                        if (!r) return;
+                        notify("success", t("Downloaded “{name}”.", { name: p.name }));
                         onDownloaded(p.id);
                       })
                     }
                   >
-                    <CloudDownload size={15} /> {busy === "pull:" + p.id ? "Downloading…" : "Download"}
+                    <CloudDownload size={15} /> {busy === "pull:" + p.id ? t("Downloading…") : t("Download")}
                   </button>
                 </li>
               ))}

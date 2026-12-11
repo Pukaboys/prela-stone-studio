@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import "../site.css";
 import { SiteFooter, SiteHeader } from "@/components/site/chrome";
 import { TRIAL_DAYS } from "@/lib/plans";
+import { msg, useT } from "@/lib/i18n";
 
 /**
  * Only same-site paths are allowed as a return address. Checked by resolving
@@ -22,12 +23,13 @@ function safeNext(raw: string | null) {
 }
 
 export default function Login() {
+  const t = useT();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [next, setNext] = useState("/account");
   const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [accept, setAccept] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [mail, setMail] = useState(false);
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -35,12 +37,11 @@ export default function Login() {
     Promise.resolve().then(() => {
       if (q.get("mode") === "signup") setMode("signup");
       setNext(safeNext(q.get("next")));
-      if (q.get("signedout")) setError("This browser was signed out from another browser or by a password change. Sign in again.");
+      if (q.get("signedout")) setError(msg("This browser was signed out from another browser or by a password change. Sign in again."));
     });
     fetch("/api/auth/me", { cache: "no-store" })
-      .then((r) => r.json() as Promise<{ account: unknown; mail?: boolean }>)
+      .then((r) => r.json() as Promise<{ account: unknown }>)
       .then((me) => {
-        setMail(!!me.mail);
         if (me.account) window.location.replace(safeNext(q.get("next")));
       })
       .catch(() => undefined);
@@ -54,13 +55,13 @@ export default function Login() {
       const r = await fetch(mode === "signup" ? "/api/auth/signup" : "/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify(mode === "signup" ? { ...form, acceptTerms: accept } : form),
       });
       const data = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) setError(data.error ?? "Something went wrong. Please try again.");
+      if (!r.ok) setError(data.error ?? msg("Something went wrong. Please try again."));
       else window.location.href = next;
     } catch {
-      setError("Could not reach the server. Check your connection.");
+      setError(msg("Could not reach the server. Check your connection."));
     } finally {
       setBusy(false);
     }
@@ -75,30 +76,30 @@ export default function Login() {
         <form className="auth-card" onSubmit={submit}>
           <div className="auth-tabs" role="tablist">
             <button type="button" role="tab" aria-selected={mode === "signin"} onClick={() => setMode("signin")}>
-              Sign in
+              {t("Sign in")}
             </button>
             <button type="button" role="tab" aria-selected={mode === "signup"} onClick={() => setMode("signup")}>
-              Create account
+              {t("Create account")}
             </button>
           </div>
-          <h1>{mode === "signup" ? `Start your ${TRIAL_DAYS}-day free trial` : "Welcome back"}</h1>
+          <h1>{mode === "signup" ? t("Start your {days}-day free trial", { days: TRIAL_DAYS }) : t("Welcome back")}</h1>
           <p className="muted">
             {mode === "signup"
-              ? "Every feature, in the browser and on one computer. No card needed."
-              : "Sign in to open the studio, manage your licence and download the app."}
+              ? t("Every feature, in the browser and on one computer. No card needed.")
+              : t("Sign in to open the studio, manage your licence and download the app.")}
           </p>
           {mode === "signup" && (
             <label className="auth-field">
-              <span>Name or company (optional)</span>
+              <span>{t("Name or company (optional)")}</span>
               <input value={form.name} onChange={set("name")} autoComplete="organization" maxLength={80} />
             </label>
           )}
           <label className="auth-field">
-            <span>Email</span>
+            <span>{t("Email")}</span>
             <input type="email" value={form.email} onChange={set("email")} autoComplete="username" required autoFocus />
           </label>
           <label className="auth-field">
-            <span>Password</span>
+            <span>{t("Password")}</span>
             <input
               type="password"
               value={form.password}
@@ -107,25 +108,41 @@ export default function Login() {
               minLength={mode === "signup" ? 10 : undefined}
               required
             />
-            {mode === "signup" && <small>At least 10 characters, with letters and a number.</small>}
-            {mode === "signin" && mail && (
+            {mode === "signup" && <small>{t("At least 10 characters, with letters and a number.")}</small>}
+            {mode === "signin" && (
               <a className="auth-forgot" href="/reset">
-                Forgot password?
+                {t("Forgot password?")}
               </a>
             )}
           </label>
+          {mode === "signup" && (
+            <div className="auth-terms">
+              <label className="auth-check">
+                <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} required />
+                <span>{t("I accept the Terms of Service, I have read the Privacy Policy, and I use Jeo Stone Studio for my business.")}</span>
+              </label>
+              <p className="auth-terms-links">
+                <a href="/terms" target="_blank">
+                  {t("Terms of Service")}
+                </a>
+                <a href="/privacy" target="_blank">
+                  {t("Privacy Policy")}
+                </a>
+              </p>
+            </div>
+          )}
           {error && (
             <p className="auth-error" role="alert">
-              {error}
+              {t(error)}
             </p>
           )}
           <button className="btn btn-primary auth-submit" disabled={busy}>
-            {busy ? "Please wait…" : mode === "signup" ? "Create account and start trial" : "Sign in"}
+            {busy ? t("Please wait…") : mode === "signup" ? t("Create account and start trial") : t("Sign in")}
           </button>
           <p className="auth-foot muted">
-            {mode === "signup" ? "Already have an account? " : "New here? "}
+            {mode === "signup" ? t("Already have an account?") : t("New here?")}{" "}
             <button type="button" className="link" onClick={() => setMode(mode === "signup" ? "signin" : "signup")}>
-              {mode === "signup" ? "Sign in" : `Start the ${TRIAL_DAYS}-day free trial`}
+              {mode === "signup" ? t("Sign in") : t("Start your {days}-day free trial", { days: TRIAL_DAYS })}
             </button>
           </p>
         </form>

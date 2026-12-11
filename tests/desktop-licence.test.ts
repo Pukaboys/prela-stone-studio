@@ -19,6 +19,7 @@ const { signLicence } = await import("@/lib/licence-token");
 const licence = await import("@/app/api/desktop/licence/route");
 
 const DAY = 864e5;
+const HOUR = 3600e3;
 async function install(expInDays: number) {
   const token = await signLicence({ acc: "acc", email: "shop@example.com", plan: "yearly", exp: Date.now() + expInDays * DAY, dev: await deviceId() });
   await saveLocalToken(token);
@@ -30,7 +31,7 @@ const status = async () => (await (await licence.GET(new Request("http://127.0.0
   ok: boolean;
   limited: boolean;
   reason: string | null;
-  offlineDaysLeft: number;
+  offlineHoursLeft: number;
   online: boolean | null;
 };
 
@@ -45,15 +46,15 @@ describe("desktop licence modes", () => {
   it("valid licence: full use", async () => {
     await install(300);
     expect(await requireStudio(post)).toMatchObject({ prefix: "" });
-    expect(await status()).toMatchObject({ ok: true, limited: false, offlineDaysLeft: 7 });
+    expect(await status()).toMatchObject({ ok: true, limited: false, offlineHoursLeft: 24 });
   });
-  it("offline: full use for 7 days since the last check-in, then view only", async () => {
+  it("offline: full use for 24 hours since the last check-in, then view only", async () => {
     await install(300);
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.now() + 5 * DAY);
-    expect(await status()).toMatchObject({ ok: true, offlineDaysLeft: 2, online: false });
+    vi.setSystemTime(Date.now() + 20 * HOUR);
+    expect(await status()).toMatchObject({ ok: true, offlineHoursLeft: 4, online: false });
     expect(await requireStudio(post)).toMatchObject({ prefix: "" });
-    vi.setSystemTime(Date.now() + 3 * DAY);
+    vi.setSystemTime(Date.now() + 5 * HOUR);
     expect(await status()).toMatchObject({ ok: false, limited: true, reason: "offline-too-long" });
     expect(await requireStudio(get)).toMatchObject({ prefix: "" }); // open and look
     expect(((await requireStudio(post)) as Response).status).toBe(402); // no saving

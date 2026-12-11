@@ -80,8 +80,7 @@ const verify = await import("@/app/api/auth/verify/route");
 const activate = await import("@/app/api/licence/activate/route");
 const projects = await import("@/app/api/projects/route");
 const admin = await import("@/app/api/admin/accounts/route");
-const twoStep = await import("@/app/api/admin/2fa/route");
-const { setUpTwoStep } = await import("./admin-helper");
+const { openAdmin } = await import("./admin-helper");
 const accounts = await import("@/lib/accounts");
 const { sendDueReminders } = await import("@/lib/reminders");
 const { buildMessage } = await import("@/lib/mail");
@@ -127,7 +126,7 @@ describe("message format", () => {
 describe("sign-up confirmation", () => {
   let cookie = "";
   it("sends a confirmation link and tells the owner", async () => {
-    const r = await signup.POST(req("auth/signup", { body: { email: "rita@example.com", password: "confirm-me-2026", name: "Rita Stone" } }));
+    const r = await signup.POST(req("auth/signup", { body: { acceptTerms: true, email: "rita@example.com", password: "confirm-me-2026", name: "Rita Stone" } }));
     expect(r.status).toBe(200);
     cookie = cookieOf(r);
     const m = await mailTo("rita@example.com");
@@ -196,9 +195,9 @@ describe("licence emails", () => {
     expect(subjectOf(await mailTo("rita@example.com", before + 3))).toMatch(/has ended/);
   });
   it("thanks the customer when the owner adds a paid plan", async () => {
-    const owner = cookieOf(await signup.POST(req("auth/signup", { body: { email: "owner@example.com", password: "owner-pass-2026" } })));
+    const signedUp = cookieOf(await signup.POST(req("auth/signup", { body: { acceptTerms: true, email: "owner@example.com", password: "owner-pass-2026" } })));
     // Prove ADMIN_EMAIL with the confirmation link, then turn on two-step login.
-    expect((await admin.GET(req("admin/accounts", { cookie: owner }))).status).toBe(403);
+    expect((await admin.GET(req("admin/accounts", { cookie: signedUp }))).status).toBe(401);
     // Sign-up sends in the background: wait for the message to arrive.
     let confirm: Received | undefined;
     for (let i = 0; i < 100 && !confirm; i++) {
@@ -207,7 +206,7 @@ describe("licence emails", () => {
     }
     if (!confirm) throw new Error("no confirmation email to the owner");
     expect((await verify.POST(req("auth/verify", { body: { token: tokenIn(confirm) } }))).status).toBe(200);
-    await setUpTwoStep((body) => twoStep.POST(req("admin/2fa", { body, cookie: owner })));
+    const { cookie: owner } = await openAdmin("owner@example.com", "owner-pass-2026");
     const rita = (await accounts.findByEmail("rita@example.com"))!;
     const before = inbox.filter((m) => m.to === "rita@example.com").length;
     const r = await admin.POST(req("admin/accounts", { body: { accountId: rita.id, action: "grant", plan: "yearly", amount: "199" }, cookie: owner }));

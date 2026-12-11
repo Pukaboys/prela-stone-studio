@@ -7,6 +7,7 @@
  * the 2D and 3D assembly, the 3D export and the placement checks all use this
  * outline, so they always agree.
  */
+import { msg } from "@/lib/msg";
 import type { Piece } from "@/lib/model";
 
 export type Pt = { x: number; y: number };
@@ -32,14 +33,14 @@ export type ShapeKind = PieceShape["kind"];
 export type HoleKind = "rect" | "rounded" | "ellipse";
 
 export const SHAPE_LABEL: Record<ShapeKind, string> = {
-  rect: "Rectangle",
-  ellipse: "Circle / ellipse",
-  arch: "Arch",
-  bend: "Curved band",
-  polygon: "Free form",
+  rect: msg("Rectangle"),
+  ellipse: msg("Circle / ellipse"),
+  arch: msg("Arch"),
+  bend: msg("Curved band"),
+  polygon: msg("Free form"),
 };
 export const SQUARE: Corner = { type: "square" };
-export const CORNER_NAMES = ["Back left", "Back right", "Front right", "Front left"] as const;
+export const CORNER_NAMES = [msg("Back left"), msg("Back right"), msg("Front right"), msg("Front left")] as const;
 
 // ------------------------------------------------------------------ geometry
 const ARC_STEP = Math.PI / 24; // 7.5°: coarsest step, for small radii

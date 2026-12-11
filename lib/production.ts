@@ -3,6 +3,7 @@
  * a quote. Everything is derived from the real outlines, openings, edge cuts
  * and finishes, so the shop floor, the CAD file and the price agree.
  */
+import { fill, type T } from "@/lib/msg";
 import {
   edgeCutsOf,
   edgeFinishesOf,
@@ -24,6 +25,8 @@ import {
   slabAngleOf,
   type Piece,
   type Project,
+  slabArea,
+  slabOutline,
 } from "@/lib/model";
 import { SHAPE_LABEL, area, pieceOutline, type Pt } from "@/lib/shapes";
 import { DEFAULT_PRICING, type Pricing } from "@/lib/pricing";
@@ -39,13 +42,13 @@ export type CutListPiece = {
   angle: number;
   position: { x: number; y: number };
   areaM2: number;
-  edges: { side: string; cut: string; finish: string; lengthMm: number }[];
+  edges: { side: string; cut: string; mitred: boolean; finish: string; lengthMm: number }[];
   openings: { label: string; size: string; kind: string; position: string }[];
 };
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-export function cutList(pr: Project) {
+export function cutList(pr: Project, t: T = fill) {
   return pr.slabs.map((slab, si) => {
     const pieces: CutListPiece[] = pr.pieces
       .map((p, i) => ({ p, number: i + 1 }))
@@ -57,27 +60,28 @@ export function cutList(pr: Project) {
         return {
           number,
           piece: p,
-          shape: SHAPE_LABEL[p.shape?.kind ?? "rect"],
+          shape: t(SHAPE_LABEL[p.shape?.kind ?? "rect"]),
           size: `${r1(p.w)} × ${r1(p.h)}`,
           angle: slabAngleOf(p),
           position: { x: r1(p.x), y: r1(p.y) },
           areaM2: pieceArea(p) / 1e6,
           edges: SIDES.filter((s) => lengths[s] > 0.5).map((s) => ({
-            side: SIDE_LABEL[s],
-            cut: CUT_LABEL[cuts[s]],
-            finish: cuts[s] === "straight" ? FINISH_LABEL[fins[s]] : "Joint",
+            side: t(SIDE_LABEL[s]),
+            mitred: cuts[s] !== "straight",
+            cut: t(CUT_LABEL[cuts[s]]),
+            finish: cuts[s] === "straight" ? t(FINISH_LABEL[fins[s]]) : t("joint"),
             lengthMm: Math.round(lengths[s]),
           })),
           openings: openingsOf(p).map((o, k) => ({
-            label: o.label || `Opening ${k + 1}`,
+            label: o.label || t("Opening {n}", { n: k + 1 }),
             size: o.kind === "ellipse" && o.w === o.h ? `Ø${r1(o.w)}` : `${r1(o.w)} × ${r1(o.h)}`,
-            kind: o.kind === "ellipse" ? "Round" : o.kind === "rounded" ? `Rounded R${r1(o.r ?? 0)}` : "Square",
-            position: `${r1(o.dx)} from ${o.edgeX}, ${r1(o.dy)} from ${o.edgeY}`,
+            kind: o.kind === "ellipse" ? t("Round") : o.kind === "rounded" ? t("Rounded R{r}", { r: r1(o.r ?? 0) }) : t("Square"),
+            position: `${t(SIDE_LABEL[o.edgeX])} ${r1(o.dx)} · ${t(SIDE_LABEL[o.edgeY])} ${r1(o.dy)}`,
           })),
         };
       });
     const used = pieces.reduce((a, c) => a + c.areaM2, 0);
-    return { slab, number: si + 1, pieces, slabM2: (slab.w * slab.h) / 1e6, usedM2: used };
+    return { slab, number: si + 1, pieces, slabM2: slabArea(slab) / 1e6, usedM2: used };
   });
 }
 
@@ -104,7 +108,7 @@ export function projectDxf(pr: Project) {
   let ox = 0;
   for (const slab of pr.slabs) {
     const H = slab.h;
-    poly("SLAB", [{ x: 0, y: 0 }, { x: slab.w, y: 0 }, { x: slab.w, y: H }, { x: 0, y: H }], ox, H);
+    poly("SLAB", slabOutline(slab) ?? [{ x: 0, y: 0 }, { x: slab.w, y: 0 }, { x: slab.w, y: H }, { x: 0, y: H }], ox, H);
     const m = pr.margin;
     if (m > 0) poly("MARGIN", [{ x: m, y: m }, { x: slab.w - m, y: m }, { x: slab.w - m, y: H - m }, { x: m, y: H - m }], ox, H);
     text("TEXT", ox, H + 60, 50, slab.name);
@@ -125,7 +129,9 @@ export function projectDxf(pr: Project) {
 }
 
 // ---------------------------------------------------------------- quote
-export type QuoteLine = { label: string; qty: number; unit: string; price: number; total: number };
+/** What a quote line is for, so it can be named in any language (see quoteLineLabel). */
+export type QuoteCode = "stone" | "saw" | "mitre" | "finish" | "cutout" | "hole";
+export type QuoteLine = { code: QuoteCode; finish?: EdgeFinish; label: string; qty: number; unit: string; price: number; total: number };
 
 export function quote(pr: Project, pricing: Pricing = DEFAULT_PRICING) {
   let finishedMm2 = 0, cutMm = 0, mitreMm = 0, rectHoles = 0, roundHoles = 0;
@@ -151,16 +157,16 @@ export function quote(pr: Project, pricing: Pricing = DEFAULT_PRICING) {
   }
   const m2 = (finishedMm2 / 1e6) * (1 + pricing.waste / 100);
   const lines: QuoteLine[] = [];
-  const add = (label: string, qty: number, unit: string, price: number) => {
-    if (qty > 0) lines.push({ label, qty, unit, price, total: qty * price });
+  const add = (code: QuoteCode, label: string, qty: number, unit: string, price: number, finish?: EdgeFinish) => {
+    if (qty > 0) lines.push({ code, ...(finish ? { finish } : {}), label, qty, unit, price, total: qty * price });
   };
-  add(`Stone (finished area + ${pricing.waste}% offcuts)`, m2, "m²", pricing.stonePerM2);
-  add("Sawing", cutMm / 1000, "m", pricing.cutPerM);
-  add("45° mitre", mitreMm / 1000, "m", pricing.mitrePerM);
+  add("stone", `Stone (finished area + ${pricing.waste}% offcuts)`, m2, "m²", pricing.stonePerM2);
+  add("saw", "Sawing", cutMm / 1000, "m", pricing.cutPerM);
+  add("mitre", "45° mitre", mitreMm / 1000, "m", pricing.mitrePerM);
   for (const [f, mm] of Object.entries(finishMm) as [EdgeFinish, number][])
-    add(`Edge: ${FINISH_LABEL[f]}`, mm / 1000, "m", pricing.finishPerM[f] ?? 0);
-  add("Cut-out (sink / hob)", rectHoles, "pcs", pricing.openingRect);
-  add("Round hole (tap / drain)", roundHoles, "pcs", pricing.openingRound);
+    add("finish", `Edge: ${FINISH_LABEL[f]}`, mm / 1000, "m", pricing.finishPerM[f] ?? 0, f);
+  add("cutout", "Cut-out (sink / hob)", rectHoles, "pcs", pricing.openingRect);
+  add("hole", "Round hole (tap / drain)", roundHoles, "pcs", pricing.openingRound);
   const subtotal = lines.reduce((a, l) => a + l.total, 0);
   const vat = (subtotal * pricing.vat) / 100;
   return {

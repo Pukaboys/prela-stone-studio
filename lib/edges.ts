@@ -11,6 +11,7 @@
  * piece outline is the larger face; the mitred face is inset by the slab
  * thickness on the mitred edges.
  */
+import { fill, msg, type T } from "@/lib/msg";
 import type { Piece } from "@/lib/model";
 import type { Pt } from "@/lib/shapes";
 
@@ -19,8 +20,8 @@ export type Side = "back" | "right" | "front" | "left";
 export type EdgeCuts = Partial<Record<Side, EdgeCut>>;
 
 export const SIDES: Side[] = ["back", "right", "front", "left"];
-export const SIDE_LABEL: Record<Side, string> = { back: "Back", right: "Right", front: "Front", left: "Left" };
-export const CUT_LABEL: Record<EdgeCut, string> = { straight: "Straight", below: "45° below", above: "45° above" };
+export const SIDE_LABEL: Record<Side, string> = { back: msg("Back"), right: msg("Right"), front: msg("Front"), left: msg("Left") };
+export const CUT_LABEL: Record<EdgeCut, string> = { straight: msg("Straight"), below: msg("45° below"), above: msg("45° above") };
 
 /** Edge cuts of a piece; legacy `cutAngle: 45` means every edge mitred below. */
 export function edgeCutsOf(p: Pick<Piece, "edges" | "cutAngle">): Record<Side, EdgeCut> {
@@ -35,11 +36,11 @@ export function edgeCutsOf(p: Pick<Piece, "edges" | "cutAngle">): Record<Side, E
 export const hasMitre = (p: Pick<Piece, "edges" | "cutAngle">) => Object.values(edgeCutsOf(p)).some((c) => c !== "straight");
 
 /** One-line summary, e.g. "Front 45° below · Left 45° above" or "All straight". */
-export function edgeSummary(p: Pick<Piece, "edges" | "cutAngle">) {
+export function edgeSummary(p: Pick<Piece, "edges" | "cutAngle">, t: T = fill) {
   const cuts = edgeCutsOf(p);
-  const parts = SIDES.filter((s) => cuts[s] !== "straight").map((s) => `${SIDE_LABEL[s]} ${CUT_LABEL[cuts[s]]}`);
-  if (!parts.length) return "All straight";
-  if (parts.length === 4 && SIDES.every((s) => cuts[s] === cuts.back)) return `All ${CUT_LABEL[cuts.back]}`;
+  const parts = SIDES.filter((s) => cuts[s] !== "straight").map((s) => `${t(SIDE_LABEL[s])} ${t(CUT_LABEL[cuts[s]])}`);
+  if (!parts.length) return t("All straight");
+  if (parts.length === 4 && SIDES.every((s) => cuts[s] === cuts.back)) return `${t("All sides")}: ${t(CUT_LABEL[cuts.back])}`;
   return parts.join(" · ");
 }
 
@@ -137,13 +138,13 @@ export type EdgeFinish = "raw" | "polished" | "eased" | "bevel" | "half-bullnose
 export type EdgeFinishes = Partial<Record<Side, EdgeFinish>>;
 export const FINISHES: EdgeFinish[] = ["raw", "polished", "eased", "bevel", "half-bullnose", "bullnose", "ogee"];
 export const FINISH_LABEL: Record<EdgeFinish, string> = {
-  raw: "Raw (hidden)",
-  polished: "Polished",
-  eased: "Eased",
-  bevel: "Bevel",
-  "half-bullnose": "Half bullnose",
-  bullnose: "Bullnose",
-  ogee: "Ogee",
+  raw: msg("Raw (hidden)"),
+  polished: msg("Polished"),
+  eased: msg("Eased"),
+  bevel: msg("Bevel"),
+  "half-bullnose": msg("Half bullnose"),
+  bullnose: msg("Bullnose"),
+  ogee: msg("Ogee"),
 };
 
 /** Finish per side; mitred sides report "raw" (they are joints). */

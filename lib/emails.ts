@@ -102,3 +102,20 @@ export const ownerNewAccountEmail = (owner: string, a: Account, adminUrl: string
     lines: [`${a.name ? a.name + " · " : ""}${a.email}`, `Trial until ${fmtDate(a.licence.expiresAt)}.`],
     button: { label: "Open customers", url: adminUrl },
   });
+
+/** To the fabricator: the customer approved a shared project or asked for changes. */
+export const shareAnswerEmail = (a: Account, project: string, status: "approved" | "changes", name: string, comment: string, url: string) =>
+  layout({
+    to: a.email,
+    subject: status === "approved" ? `Approved: ${project}` : `Changes requested: ${project}`,
+    heading: status === "approved" ? `${name} approved “${project}”` : `${name} asked for changes to “${project}”`,
+    lines: [
+      hello(a),
+      status === "approved"
+        ? `Your customer approved the project you shared with them.`
+        : `Your customer would like changes to the project you shared with them.`,
+      ...(comment ? [`Their note: “${comment}”`] : []),
+      "Open the project in the studio to see the answer under Export → Customer approval link.",
+    ],
+    button: { label: "View what the customer saw", url },
+  });

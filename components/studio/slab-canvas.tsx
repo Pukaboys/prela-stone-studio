@@ -5,19 +5,38 @@
  * Pieces are dragged with the pointer, nudged with the arrow keys and turned
  * with the mouse wheel (the wheel listener lives in the studio).
  */
-import { edgeCutsOf, mitreStrips } from "@/lib/edges";
-import { hasIssue, pieceHoles, placement, slabAngleOf, type Issue, type Piece, type Project, type Slab } from "@/lib/model";
+import { edgeCutsOf, insetPolygon, mitreStrips } from "@/lib/edges";
+import { hasIssue, pieceHoles, placement, slabAngleOf, slabOutline, type Issue, type Piece, type Project, type Slab } from "@/lib/model";
 import { pathD, pieceOutline } from "@/lib/shapes";
 
+import type { Guide } from "@/lib/snap";
+import { useT } from "@/lib/i18n";
+
+/** Lines the dragged piece is snapped to. */
+export function GuideLines({ lines }: { lines: Guide[] }) {
+  return (
+    <g className="snap-guides" aria-hidden>
+      {lines.map((l, i) => <line key={i} x1={l.a.x} y1={l.a.y} x2={l.b.x} y2={l.b.y} />)}
+    </g>
+  );
+}
+
+/** The visible area: the slab with a border at 100%, more of the space around it when zoomed out. */
+export function slabView(slab: Pick<Slab, "w" | "h">, zoom: number) {
+  const z = Math.min(1, zoom), w = (slab.w + 260) / z, h = (slab.h + 280) / z;
+  return { x: slab.w / 2 - w / 2, y: slab.h / 2 - h / 2, w, h };
+}
 export default function SlabCanvas({
   svgRef,
   project: pr,
   slab,
   slabImage,
+  zoom,
   pieces,
   selected,
   warnings,
   showLabels,
+  guides,
   onPieceDown,
   onPieceMove,
   onPieceUp,
@@ -27,22 +46,27 @@ export default function SlabCanvas({
   project: Project;
   slab: Slab;
   slabImage: { x: number; y: number; w: number; h: number };
+  zoom: number;
   pieces: Piece[];
   selected: string;
   warnings: Issue[];
   showLabels: boolean;
+  guides?: Guide[];
   onPieceDown: (e: React.PointerEvent<SVGElement>, p: Piece) => void;
   onPieceMove: (e: React.PointerEvent<SVGElement>) => void;
   onPieceUp: () => void;
   onPieceKey: (e: React.KeyboardEvent<SVGGElement>, p: Piece) => void;
 }) {
+  const t = useT();
+  const view = slabView(slab, zoom);
+  const stone = slabOutline(slab);
   return (
     <svg
       ref={svgRef}
       className="slab-svg"
-      viewBox={`-130 -140 ${slab.w + 260} ${slab.h + 280}`}
+      viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
       role="img"
-      aria-label="Slab layout. Drag pieces or use arrow keys to position them."
+      aria-label={t("Slab layout. Drag pieces or use arrow keys to position them.")}
     >
       <text
         x={slab.w / 2}
@@ -59,7 +83,7 @@ export default function SlabCanvas({
       >
         {slab.h} mm
       </text>
-      <defs><clipPath id={`slab-clip-${slab.id}`}><rect x={0} y={0} width={slab.w} height={slab.h} /></clipPath></defs>
+      <defs><clipPath id={`slab-clip-${slab.id}`}>{stone ? <path d={pathD(stone)} /> : <rect x={0} y={0} width={slab.w} height={slab.h} />}</clipPath></defs>
       <image
         href={slab.image}
         x={slabImage.x}
@@ -70,16 +94,23 @@ export default function SlabCanvas({
         transform={slab.mirror ? `matrix(-1 0 0 1 ${slab.w} 0)` : undefined}
         clipPath={`url(#slab-clip-${slab.id})`}
       />
-      <rect
-        x={pr.margin}
-        y={pr.margin}
-        width={Math.max(0, slab.w - pr.margin * 2)}
-        height={Math.max(0, slab.h - pr.margin * 2)}
-        fill="none"
-        stroke="#242b2b"
-        strokeWidth={4}
-        strokeDasharray="18 14"
-      />
+      {stone ? (
+        <>
+          <path d={pathD(stone)} fill="none" stroke="#8b979c" strokeWidth={5} />
+          <path d={pathD(insetPolygon(stone, stone.map(() => pr.margin)))} fill="none" stroke="#242b2b" strokeWidth={4} strokeDasharray="18 14" />
+        </>
+      ) : (
+        <rect
+          x={pr.margin}
+          y={pr.margin}
+          width={Math.max(0, slab.w - pr.margin * 2)}
+          height={Math.max(0, slab.h - pr.margin * 2)}
+          fill="none"
+          stroke="#242b2b"
+          strokeWidth={4}
+          strokeDasharray="18 14"
+        />
+      )}
       {pr.defects
         .filter((d) => d.slab === slab.id)
         .map((d) => (
@@ -91,7 +122,7 @@ export default function SlabCanvas({
               fontSize={45}
               fill="white"
             >
-              DEFECT
+              {t("DEFECT")}
             </text>
           </g>
         ))}
@@ -118,7 +149,7 @@ export default function SlabCanvas({
             data-piece={p.id}
             tabIndex={0}
             role="button"
-            aria-label={p.name + " position"}
+            aria-label={t("{name} position on the slab", { name: p.name })}
             onKeyDown={(e) => onPieceKey(e, p)}
             onPointerDown={(e) => onPieceDown(e, p)}
             onPointerMove={onPieceMove}
@@ -154,7 +185,7 @@ export default function SlabCanvas({
                 d={pathD(st.pts.map(m.local))}
                 className={"mitre-strip " + st.cut}
               >
-                <title>{st.cut === "below" ? "45° mitre below" : "45° mitre above"}</title>
+                <title>{st.cut === "below" ? t("45° mitre below") : t("45° mitre above")}</title>
               </path>
             ))}
             {holePath && (
@@ -216,6 +247,7 @@ export default function SlabCanvas({
           </g>
         );
       })}
+      {guides && <GuideLines lines={guides} />}
     </svg>
   );
 }

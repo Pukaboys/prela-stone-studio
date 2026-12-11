@@ -23,8 +23,7 @@ const projects = await import("@/app/api/projects/route");
 const logout = await import("@/app/api/auth/logout/route");
 const browsers = await import("@/app/api/account/browsers/route");
 const admin = await import("@/app/api/admin/accounts/route");
-const twoStep = await import("@/app/api/admin/2fa/route");
-const { setUpTwoStep, unlockWith } = await import("./admin-helper");
+const { adminSignIn, openAdmin } = await import("./admin-helper");
 let ownerRecovery: string[] = [];
 const accounts = await import("@/lib/accounts");
 const { checkLicence, verifyLicence } = await import("@/lib/licence-token");
@@ -50,14 +49,14 @@ const DEVICE_A = "11111111-1111-4111-8111-111111111111";
 const DEVICE_B = "22222222-2222-4222-8222-222222222222";
 
 async function newUser(email: string, pw = "slab-planner-2026") {
-  const r = await signup.POST(req("auth/signup", { body: { email, password: pw, name: "Test Fabricator" }, ip: ip() }));
+  const r = await signup.POST(req("auth/signup", { body: { acceptTerms: true, email, password: pw, name: "Test Fabricator" }, ip: ip() }));
   expect(r.status).toBe(200);
   return cookieOf(r);
 }
 
 describe("sign up and sign in", () => {
   it("creates an account with a 14-day trial and a secure session cookie", async () => {
-    const r = await signup.POST(req("auth/signup", { body: { email: "Anna@Example.com", password: "marble-2026-ok" }, ip: ip() }));
+    const r = await signup.POST(req("auth/signup", { body: { acceptTerms: true, email: "Anna@Example.com", password: "marble-2026-ok" }, ip: ip() }));
     expect(r.status).toBe(200);
     const set = r.headers.get("set-cookie")!;
     expect(set).toMatch(/HttpOnly/);
@@ -67,16 +66,24 @@ describe("sign up and sign in", () => {
     expect(body.account.email).toBe("anna@example.com");
     expect(body.account.licence).toMatchObject({ plan: "trial", active: true, daysLeft: 14 });
   });
+  it("records which Terms were accepted, and refuses sign-up without accepting them", async () => {
+    const a = (await accounts.findByEmail("anna@example.com"))!;
+    expect(a.terms?.version).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(Date.parse(a.terms!.acceptedAt)).toBeGreaterThan(0);
+    const r = await signup.POST(req("auth/signup", { body: { email: "no-terms@example.com", password: "marble-2026-ok" }, ip: ip() }));
+    expect(r.status).toBe(400);
+    expect(await accounts.findByEmail("no-terms@example.com")).toBeFalsy();
+  });
   it("never stores the password", async () => {
     const a = (await accounts.findByEmail("anna@example.com"))!;
     expect(JSON.stringify(a)).not.toContain("marble-2026-ok");
     expect(a.hash).toHaveLength(128);
   });
   it("rejects weak passwords, bad emails and duplicates", async () => {
-    expect((await signup.POST(req("auth/signup", { body: { email: "b@example.com", password: "short1" }, ip: ip() }))).status).toBe(400);
-    expect((await signup.POST(req("auth/signup", { body: { email: "b@example.com", password: "onlyletterslong" }, ip: ip() }))).status).toBe(400);
-    expect((await signup.POST(req("auth/signup", { body: { email: "not-an-email", password: "marble-2026-ok" }, ip: ip() }))).status).toBe(400);
-    expect((await signup.POST(req("auth/signup", { body: { email: "ANNA@example.com", password: "marble-2026-ok" }, ip: ip() }))).status).toBe(409);
+    expect((await signup.POST(req("auth/signup", { body: { acceptTerms: true, email: "b@example.com", password: "short1" }, ip: ip() }))).status).toBe(400);
+    expect((await signup.POST(req("auth/signup", { body: { acceptTerms: true, email: "b@example.com", password: "onlyletterslong" }, ip: ip() }))).status).toBe(400);
+    expect((await signup.POST(req("auth/signup", { body: { acceptTerms: true, email: "not-an-email", password: "marble-2026-ok" }, ip: ip() }))).status).toBe(400);
+    expect((await signup.POST(req("auth/signup", { body: { acceptTerms: true, email: "ANNA@example.com", password: "marble-2026-ok" }, ip: ip() }))).status).toBe(409);
   });
   it("signs in with the right password only", async () => {
     expect((await login.POST(req("auth/login", { body: { email: "anna@example.com", password: "wrong-password-1" }, ip: ip() }))).status).toBe(401);
@@ -178,25 +185,29 @@ describe("owner switches on paid plans", () => {
     const customer = await newUser("mia@example.com");
     const mia = (await accounts.findByEmail("mia@example.com"))!;
     expect((await admin.GET(req("admin/accounts"))).status).toBe(401);
-    expect((await admin.GET(req("admin/accounts", { cookie: customer }))).status).toBe(403);
-    expect((await grant(customer, mia.id)).status).toBe(403);
+    expect((await admin.GET(req("admin/accounts", { cookie: customer }))).status).toBe(401);
+    expect((await grant(customer, mia.id)).status).toBe(401);
+    await expect(adminSignIn("mia@example.com", "slab-planner-2026")).rejects.toThrow("401");
     expect((await accounts.findByEmail("mia@example.com"))!.licence.plan).toBe("trial");
   });
   it("adding a yearly plan turns the trial into a year; adding again extends it", async () => {
-    const owner = await newUser("owner@example.com");
-    const tf = (body: unknown) => twoStep.POST(req("admin/2fa", { body, cookie: owner }));
+    const signedUp = await newUser("owner@example.com");
     // Signing up with ADMIN_EMAIL is not enough: the address must be proven (or ADMIN_ACCOUNT_ID set).
-    expect((await admin.GET(req("admin/accounts", { cookie: owner }))).status).toBe(403);
+    expect((await admin.GET(req("admin/accounts", { cookie: signedUp }))).status).toBe(401);
+    await expect(adminSignIn("owner@example.com", "slab-planner-2026")).rejects.toThrow("401");
     process.env.ADMIN_ACCOUNT_ID = (await accounts.findByEmail("owner@example.com"))!.id;
     // Owner, but two-step login is required first.
-    const need = await admin.GET(req("admin/accounts", { cookie: owner }));
+    const half = await adminSignIn("owner@example.com", "slab-planner-2026");
+    const need = await admin.GET(req("admin/accounts", { cookie: half }));
     expect(need.status).toBe(428);
     expect(((await need.json()) as { need: string }).need).toBe("setup");
-    ownerRecovery = (await setUpTwoStep(tf)).recovery;
+    const opened = await openAdmin("owner@example.com", "slab-planner-2026");
+    const owner = opened.cookie;
+    ownerRecovery = opened.recovery;
     expect(ownerRecovery).toHaveLength(10);
-    const me = ((await (await admin.GET(req("admin/accounts", { cookie: owner }))).json()) as { accounts: Row[] }).accounts.find((r) => r.email === "owner@example.com")!;
-    expect(me.licence.daysLeft).toBeGreaterThan(3000); // the owner never runs out
     const list = ((await (await admin.GET(req("admin/accounts", { cookie: owner }))).json()) as { accounts: Row[] }).accounts;
+    expect(list.some((r) => r.email === "owner@example.com")).toBe(false); // the admin is not a customer
+    expect((await grant(owner, process.env.ADMIN_ACCOUNT_ID!)).status).toBe(404);
     const mia = list.find((r) => r.email === "mia@example.com")!;
     expect(list.length).toBeGreaterThan(5);
     const r = await grant(owner, mia.id);
@@ -214,10 +225,9 @@ describe("owner switches on paid plans", () => {
     expect(log.some((e) => e.action === "Two-step login set up")).toBe(true);
   });
   it("can end a licence, and rejects bad input", async () => {
-    const owner = (await login.POST(req("auth/login", { body: { email: "owner@example.com", password: "slab-planner-2026" }, ip: ip() }))).headers.get("set-cookie")!.split(";")[0];
-    // A new browser needs a code before the admin opens.
-    expect((await admin.GET(req("admin/accounts", { cookie: owner }))).status).toBe(428);
-    await unlockWith((body) => twoStep.POST(req("admin/2fa", { body, cookie: owner })), ownerRecovery);
+    // A new browser needs a code as well as the password.
+    await expect(adminSignIn("owner@example.com", "slab-planner-2026")).rejects.toThrow("428");
+    const owner = await adminSignIn("owner@example.com", "slab-planner-2026", ownerRecovery.shift());
     const mia = (await accounts.findByEmail("mia@example.com"))!;
     expect((await grant(owner, mia.id, { plan: "lifetime-free" })).status).toBe(400);
     expect((await grant(owner, mia.id, { amount: "-5" })).status).toBe(400);
@@ -227,15 +237,24 @@ describe("owner switches on paid plans", () => {
     const miaCookie = cookieOf(await login.POST(req("auth/login", { body: { email: "mia@example.com", password: "slab-planner-2026" }, ip: ip() })));
     expect((await projects.GET(req("projects", { cookie: miaCookie }))).status).toBe(402);
   });
-  it("the owner works on the shared (existing) projects", async () => {
-    const o = (await accounts.findByEmail("owner@example.com"))!;
-    o.sessions = []; // free the owner's two browser places used above
-    await accounts.saveAccount(o);
-    const owner = cookieOf(await login.POST(req("auth/login", { body: { email: "owner@example.com", password: "slab-planner-2026" }, ip: ip() })));
-    const p = { ...defaultProject(), name: "Owner project" };
-    await projects.POST(new Request("https://studio.example/api/projects", { method: "POST", headers: { cookie: owner, "content-type": "application/json" }, body: JSON.stringify(p) }));
-    const store = await (await import("@/lib/storage")).getStore();
-    expect((await store.list("projects/")).length).toBeGreaterThan(0);
+  it("the owner account cannot be used on the customer site", async () => {
+    const creds = { email: "owner@example.com", password: "slab-planner-2026" };
+    expect((await login.POST(req("auth/login", { body: creds, ip: ip() }))).status).toBe(401);
+    expect((await activate.POST(req("licence/activate", { body: { ...creds, deviceId: DEVICE_A, deviceName: "PC" }, ip: ip() }))).status).toBe(401);
+    // The admin cookie opens nothing here, and a customer-site cookie from before is dead.
+    const oc = await adminSignIn(creds.email, creds.password, ownerRecovery.shift());
+    const signedIn = async (cookie: string) => !!((await (await me.GET(req("auth/me", { cookie }))).json()) as { account: unknown }).account;
+    expect(await signedIn(oc)).toBe(false);
+    expect(await signedIn(oc.replace("__Host-jeo_admin", "jeo_account"))).toBe(false);
+    expect((await projects.GET(req("projects", { cookie: oc }))).status).toBe(401);
+    const id = process.env.ADMIN_ACCOUNT_ID;
+    delete process.env.ADMIN_ACCOUNT_ID; // an ordinary account…
+    const old = cookieOf(await login.POST(req("auth/login", { body: creds, ip: ip() })));
+    expect(await signedIn(old)).toBe(true);
+    process.env.ADMIN_ACCOUNT_ID = id; // …that becomes the admin
+    expect(await signedIn(old)).toBe(false);
+    expect((await admin.GET(req("admin/accounts", { cookie: old }))).status).toBe(401);
+    expect((await admin.GET(req("admin/accounts", { cookie: old.replace("jeo_account", "__Host-jeo_admin") }))).status).toBe(401);
   });
 });
 
@@ -302,14 +321,49 @@ describe("browser limit (online studio)", () => {
     expect((await accounts.findByEmail("nora@example.com"))!.sessions!.map((x) => x.name)).not.toContain("Old laptop");
   });
   it("the owner can sign a customer out of every browser", async () => {
-    const owner = (await accounts.findByEmail("owner@example.com"))!;
-    owner.sessions = [];
-    await accounts.saveAccount(owner);
-    const oc = cookieOf(await signIn("owner@example.com"));
-    await unlockWith((body) => twoStep.POST(req("admin/2fa", { body, cookie: oc })), ownerRecovery);
+    const oc = await adminSignIn("owner@example.com", "slab-planner-2026", ownerRecovery.shift());
     const nora = (await accounts.findByEmail("nora@example.com"))!;
     await admin.POST(req("admin/accounts", { body: { accountId: nora.id, action: "signout" }, cookie: oc }));
     expect((await accounts.findByEmail("nora@example.com"))!.sessions).toEqual([]);
+  });
+  it("the owner can make a one-time password reset link for a customer", async () => {
+    const reset = await import("@/app/api/auth/reset/route");
+    const nora = (await accounts.findByEmail("nora@example.com"))!;
+    nora.emailVerified = false;
+    await accounts.saveAccount(nora);
+    const ask = (cookie?: string) => admin.POST(req("admin/accounts", { body: { accountId: nora.id, action: "reset" }, cookie }));
+    expect((await ask()).status).toBe(401);
+    const oc = await adminSignIn("owner@example.com", "slab-planner-2026", ownerRecovery.shift());
+    const site = process.env.SITE_URL;
+    delete process.env.SITE_URL;
+    expect((await ask(oc)).status).toBe(503);
+    process.env.SITE_URL = "https://studio.example";
+    const { url } = (await (await ask(oc)).json()) as { url: string };
+    if (site === undefined) delete process.env.SITE_URL;
+    else process.env.SITE_URL = site;
+    expect(url).toMatch(/^https:\/\/studio\.example\/reset\?token=/);
+    const token = new URL(url).searchParams.get("token")!;
+    const use = (password: string) => reset.POST(req("auth/reset", { body: { token, password }, ip: ip() }));
+    expect((await use("nora-new-pass-2026")).status).toBe(200);
+    expect((await use("nora-other-pass-2026")).status).toBe(400); // works once
+    expect((await accounts.findByEmail("nora@example.com"))!.emailVerified).toBe(false); // the link does not prove the email
+    const now = (await accounts.findByEmail("nora@example.com"))!;
+    expect(await accounts.readLinkToken("handover", await accounts.makeLinkToken("handover", now, -1))).toBeNull(); // expired
+    expect(await accounts.readLinkToken("reset", await accounts.makeLinkToken("handover", now, 1))).toBeNull();
+  });
+  it("without email, a forgotten password is shown to the owner until it is solved", async () => {
+    const forgot = await import("@/app/api/auth/forgot/route");
+    const ask = async (email: string) => (await forgot.POST(req("auth/forgot", { body: { email }, ip: ip() }))).json();
+    // The same answer for a customer, the owner and nobody.
+    for (const email of ["nora@example.com", "owner@example.com", "nobody@example.com"]) expect(await ask(email)).toEqual({ sent: false });
+    const oc = await adminSignIn("owner@example.com", "slab-planner-2026", ownerRecovery.shift());
+    const asked = async () => {
+      const { accounts: list } = (await (await admin.GET(req("admin/accounts", { cookie: oc }))).json()) as { accounts: { email: string; resetAsked?: string }[] };
+      return list.filter((c) => c.resetAsked).map((c) => c.email);
+    };
+    expect(await asked()).toEqual(["nora@example.com"]);
+    expect((await login.POST(req("auth/login", { body: { email: "nora@example.com", password: "nora-new-pass-2026" }, ip: ip() }))).status).toBe(200);
+    expect(await asked()).toEqual([]);
   });
   it("desktop sync uses the computer licence, not a browser place", async () => {
     await accounts.createAccount("omar@example.com", "slab-planner-2026");

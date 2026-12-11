@@ -4,19 +4,23 @@
  * the desktop app; "Save as PDF" in the print dialog makes the PDF.
  */
 import { edgeCutsOf, mitreStrips } from "@/lib/edges";
-import { outlineOnSlab, pieceHoles, placement, type Project } from "@/lib/model";
+import { outlineOnSlab, pieceHoles, placement, slabOutline, type Project } from "@/lib/model";
 import { cutList, quote, type Pricing } from "@/lib/production";
+import { locale, type Lang } from "@/lib/i18n";
+import { fill, type T } from "@/lib/msg";
+import { quantity, quoteLineLabel } from "@/lib/quote-labels";
 import { pathD, pieceOutline, pointInPolygon } from "@/lib/shapes";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-const money = (n: number, cur: string) => `${cur} ${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const moneyIn = (loc?: string) => (n: number, cur: string) => `${cur} ${n.toLocaleString(loc, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 function slabDrawing(pr: Project, slabId: string) {
   const slab = pr.slabs.find((s) => s.id === slabId)!;
   const pad = Math.max(slab.w, slab.h) * 0.03;
   const font = Math.max(slab.w, slab.h) * 0.022;
   const parts: string[] = [];
-  parts.push(`<rect x="0" y="0" width="${slab.w}" height="${slab.h}" fill="#fafafa" stroke="#222" stroke-width="${font * 0.12}"/>`);
+  const stone = slabOutline(slab);
+  parts.push(`<path d="${pathD(stone ?? [{ x: 0, y: 0 }, { x: slab.w, y: 0 }, { x: slab.w, y: slab.h }, { x: 0, y: slab.h }])}" fill="#fafafa" stroke="#222" stroke-width="${font * 0.12}"/>`);
   if (pr.margin > 0)
     parts.push(`<rect x="${pr.margin}" y="${pr.margin}" width="${slab.w - 2 * pr.margin}" height="${slab.h - 2 * pr.margin}" fill="none" stroke="#999" stroke-width="${font * 0.06}" stroke-dasharray="${font * 0.4} ${font * 0.3}"/>`);
   pr.pieces.forEach((p, i) => {
@@ -37,53 +41,57 @@ function slabDrawing(pr: Project, slabId: string) {
   return `<svg viewBox="${-pad} ${-pad} ${slab.w + 2 * pad} ${slab.h + 2 * pad}" class="drawing">${parts.join("")}</svg>`;
 }
 
-export function reportHtml(pr: Project, opts: { quote?: Pricing } = {}) {
-  const list = cutList(pr);
-  const date = new Date().toLocaleDateString();
+export function reportHtml(pr: Project, opts: { quote?: Pricing; t?: T; lang?: Lang } = {}) {
+  const t = opts.t ?? fill;
+  const loc = opts.lang && locale(opts.lang);
+  const list = cutList(pr, t);
+  const date = new Date().toLocaleDateString(loc);
   const slabs = list
     .map(
       (s) => `
   <section class="slab">
-    <h2>Slab ${s.number}: ${esc(s.slab.name)} <small>${s.slab.w} × ${s.slab.h} × ${s.slab.thickness} mm · used ${s.usedM2.toFixed(2)} of ${s.slabM2.toFixed(2)} m² (${((s.usedM2 / s.slabM2) * 100).toFixed(1)}%)</small></h2>
+    <h2>${esc(t("Slab"))} ${s.number}: ${esc(s.slab.name)} <small>${s.slab.w} × ${s.slab.h} × ${s.slab.thickness} mm · ${esc(t("used {used} of {total} m²", { used: s.usedM2.toFixed(2), total: s.slabM2.toFixed(2) }))} (${((s.usedM2 / s.slabM2) * 100).toFixed(1)}%)</small></h2>
     ${slabDrawing(pr, s.slab.id)}
-    <p class="legend"><span class="sw below"></span> 45° mitre below <span class="sw above"></span> 45° mitre above · dashed: edge trim ${pr.margin} mm · saw gap ${pr.kerf} mm</p>
+    <p class="legend"><span class="sw below"></span> ${esc(t("45° mitre below"))} <span class="sw above"></span> ${esc(t("45° mitre above"))} · ${esc(t("dashed: edge trim {margin} mm · saw gap {kerf} mm", { margin: pr.margin, kerf: pr.kerf }))}</p>
     ${
       s.pieces.length
         ? `<table>
-      <thead><tr><th>#</th><th>Piece</th><th>Shape</th><th>Size (mm)</th><th>On slab</th><th>Edges</th><th>Openings</th><th>m²</th></tr></thead>
+      <thead><tr><th>#</th><th>${esc(t("Piece"))}</th><th>${esc(t("Shape"))}</th><th>${esc(t("Size (mm)"))}</th><th>${esc(t("On slab"))}</th><th>${esc(t("Edges"))}</th><th>${esc(t("Openings"))}</th><th>m²</th></tr></thead>
       <tbody>${s.pieces
         .map(
           (c) => `<tr>
         <td><b>${c.number}</b></td><td>${esc(c.piece.name)}</td><td>${esc(c.shape)}</td><td>${c.size}</td>
         <td>X ${c.position.x}, Y ${c.position.y}${c.angle ? `, ${c.angle}°` : ""}</td>
-        <td>${c.edges.map((e) => `${e.side}: ${e.cut === "Straight" ? esc(e.finish) : esc(e.cut)} (${e.lengthMm})`).join("<br>")}</td>
-        <td>${c.openings.length ? c.openings.map((o) => `${esc(o.label)} ${o.size} ${o.kind}<br><small>${esc(o.position)}</small>`).join("<br>") : "—"}</td>
+        <td>${c.edges.map((e) => `${esc(e.side)}: ${e.mitred ? esc(e.cut) : esc(e.finish)} (${e.lengthMm})`).join("<br>")}</td>
+        <td>${c.openings.length ? c.openings.map((o) => `${esc(o.label)} ${o.size} ${esc(o.kind)}<br><small>${esc(o.position)}</small>`).join("<br>") : "—"}</td>
         <td>${c.areaM2.toFixed(3)}</td></tr>`,
         )
         .join("")}</tbody></table>`
-        : `<p class="muted">No pieces on this slab.</p>`
+        : `<p class="muted">${esc(t("No pieces on this slab."))}</p>`
     }
   </section>`,
     )
     .join("");
   let quoteHtml = "";
+  const money = moneyIn(loc);
   if (opts.quote) {
+    const waste = opts.quote.waste;
     const q = quote(pr, opts.quote), cur = esc(opts.quote.currency);
     quoteHtml = `
   <section class="quote">
-    <h2>Quote</h2>
+    <h2>${esc(t("Quote"))}</h2>
     <table>
-      <thead><tr><th>Item</th><th class="n">Quantity</th><th class="n">Price</th><th class="n">Total</th></tr></thead>
-      <tbody>${q.lines.map((l) => `<tr><td>${esc(l.label)}</td><td class="n">${l.qty.toFixed(l.unit === "pcs" ? 0 : 2)} ${l.unit}</td><td class="n">${money(l.price, cur)}</td><td class="n">${money(l.total, cur)}</td></tr>`).join("")}</tbody>
+      <thead><tr><th>${esc(t("Item"))}</th><th class="n">${esc(t("Quantity"))}</th><th class="n">${esc(t("Price"))}</th><th class="n">${esc(t("Total"))}</th></tr></thead>
+      <tbody>${q.lines.map((l) => `<tr><td>${esc(quoteLineLabel(t, l, waste))}</td><td class="n">${esc(quantity(t, l))}</td><td class="n">${money(l.price, cur)}</td><td class="n">${money(l.total, cur)}</td></tr>`).join("")}</tbody>
       <tfoot>
-        <tr><td colspan="3">Subtotal</td><td class="n">${money(q.subtotal, cur)}</td></tr>
-        <tr><td colspan="3">VAT ${opts.quote.vat}%</td><td class="n">${money(q.vat, cur)}</td></tr>
-        <tr class="total"><td colspan="3">Total</td><td class="n">${money(q.total, cur)}</td></tr>
+        <tr><td colspan="3">${esc(t("Subtotal"))}</td><td class="n">${money(q.subtotal, cur)}</td></tr>
+        <tr><td colspan="3">${esc(t("VAT {rate}%", { rate: opts.quote.vat }))}</td><td class="n">${money(q.vat, cur)}</td></tr>
+        <tr class="total"><td colspan="3">${esc(t("Total"))}</td><td class="n">${money(q.total, cur)}</td></tr>
       </tfoot>
     </table>
   </section>`;
   }
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(pr.name)} – cut list</title>
+  return `<!doctype html><html lang="${opts.lang ?? "en"}"><head><meta charset="utf-8"><title>${esc(pr.name)} – ${esc(t("Cut list"))}</title>
 <style>
   @page { size: A4 landscape; margin: 12mm; }
   body { font: 11px/1.45 Inter, system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: #111; margin: 0; }
@@ -102,7 +110,7 @@ export function reportHtml(pr: Project, opts: { quote?: Pricing } = {}) {
   td small { color: #555; } .n { text-align: right; white-space: nowrap; } .muted { color: #777; }
   .quote { break-before: page; page-break-before: always; } .quote table { max-width: 160mm; } tfoot td { font-weight: 600; } tr.total td { font-size: 13px; border-top: 2px solid #111; }
 </style></head><body>
-<header><h1>JEO STONE STUDIO · ${esc(pr.name)}</h1><span>${date} · ${pr.pieces.length} pieces · ${pr.slabs.length} slab${pr.slabs.length === 1 ? "" : "s"} · planning document, confirm on site</span></header>
+<header><h1>JEO STONE STUDIO · ${esc(pr.name)}</h1><span>${date} · ${esc(t("Pieces"))}: ${pr.pieces.length} · ${esc(t("Slabs"))}: ${pr.slabs.length} · ${esc(t("Planning document, confirm on site"))}</span></header>
 ${slabs}${quoteHtml}
 </body></html>`;
 }

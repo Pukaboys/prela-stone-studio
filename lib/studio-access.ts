@@ -9,10 +9,12 @@
  *              ended or the app was offline too long, it runs in limited
  *              mode: projects can be opened (GET) but not changed.
  */
+import { msg } from "@/lib/msg";
 import { currentAccount, getAccount, licenceStatus, ownerStatus, type Account } from "@/lib/accounts";
-import { OFFLINE_GRACE_DAYS, checkLicence, verifyLicence, type LicenceCheck } from "@/lib/licence-token";
+import { OFFLINE_GRACE_HOURS, checkLicence, verifyLicence, type LicenceCheck } from "@/lib/licence-token";
 import { safeEqual } from "@/lib/http";
 import { getStore } from "@/lib/storage";
+import { teamLeader } from "@/lib/teams";
 
 export const isDesktop = () => typeof process !== "undefined" && process.env.JEO_DESKTOP === "1";
 
@@ -116,7 +118,11 @@ export async function localLicence(): Promise<LicenceCheck> {
 export const isLimited = (lic: LicenceCheck) => !lic.ok && (lic.reason === "expired" || lic.reason === "offline-too-long");
 
 // ---------------------------------------------------------------- guard
-export type Access = { prefix: string; account: Account | null };
+/**
+ * `account` owns the data (and its licence and quota); `member` is the
+ * signed-in team member working in it, when that is someone else.
+ */
+export type Access = { prefix: string; account: Account | null; member?: Account };
 
 const text = (status: number, message: string) =>
   new Response(message, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
@@ -136,7 +142,7 @@ async function desktopSyncAccount(req: Request): Promise<Account | null> {
   const auth = req.headers.get("authorization") ?? "";
   if (!auth.startsWith("Licence ")) return null;
   const p = await verifyLicence(auth.slice(8).trim());
-  if (!p || Date.now() - p.iat > OFFLINE_GRACE_DAYS * 864e5) return null;
+  if (!p || Date.now() - p.iat > OFFLINE_GRACE_HOURS * 3600e3) return null;
   const a = await getAccount(p.acc);
   return a && a.licence.devices.some((d) => d.id === p.dev) ? a : null;
 }
@@ -148,12 +154,18 @@ export async function requireStudio(req: Request): Promise<Access | Response> {
     const lic = await localLicence();
     if (lic.ok) return { prefix: "", account: null };
     if (isLimited(lic) && req.method === "GET") return { prefix: "", account: null };
-    return text(402, isLimited(lic) ? "Limited mode: renew your licence or connect to the internet to make changes." : "Activate your Jeo Stone Studio licence to continue.");
+    return text(402, isLimited(lic) ? msg("Limited mode: renew your licence or connect to the internet to make changes.") : "Activate your Jeo Stone Studio licence to continue.");
   }
   const account = (await desktopSyncAccount(req)) ?? (await currentAccount(req));
-  if (!account) return text(401, "Your session has ended. Sign in again.");
-  if (account.emailVerified === false) return text(403, "Confirm your email address first: open the link we sent you.");
-  if (!licenceStatus(account).active) return text(402, "Your licence has ended. Renew it on your account page.");
+  if (!account) return text(401, msg("Your session has ended. Sign in again."));
+  if (account.emailVerified === false) return text(403, msg("Confirm your email address first: open the link we sent you."));
+  // Team member: works in the team holder's studio, under the holder's licence.
+  const leader = await teamLeader(account);
+  if (leader) {
+    if (!licenceStatus(leader).active) return text(402, `The licence of your team (${leader.email}) has ended. Ask them to renew it.`);
+    return { prefix: (await isOwner(leader)) ? "" : `accounts/${leader.id}/`, account: leader, member: account };
+  }
+  if (!licenceStatus(account).active) return text(402, msg("Your licence has ended. Renew it on your account page."));
   return { prefix: (await isOwner(account)) ? "" : `accounts/${account.id}/`, account };
 }
 

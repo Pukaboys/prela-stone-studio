@@ -64,7 +64,7 @@ describe("cut list", () => {
     expect(s.pieces).toHaveLength(1);
     const c = s.pieces[0];
     expect(c.size).toBe("1000 × 500");
-    expect(c.edges.find((e) => e.side === "Front")).toMatchObject({ cut: "45° below", finish: "Joint", lengthMm: 1000 });
+    expect(c.edges.find((e) => e.side === "Front")).toMatchObject({ cut: "45° below", finish: "joint", lengthMm: 1000 });
     expect(c.edges.find((e) => e.side === "Back")).toMatchObject({ cut: "Straight", finish: "Polished" });
     expect(c.openings.map((o) => o.label + " " + o.size)).toEqual(["Sink 400 × 300", "Tap Ø35"]);
   });

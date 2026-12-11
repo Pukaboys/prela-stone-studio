@@ -1,6 +1,7 @@
 "use client";
 /** Admin: customer activity log (sign-ins, wrong passwords, desktop app, downloads…) with CSV export. */
 import { useEffect, useMemo, useState } from "react";
+import { SIGNED_OUT } from "@/components/admin/api";
 
 type Entry = { at: string; action: string; ip: string; device?: string; detail?: string; by?: string; earlier?: boolean; email: string };
 type Customer = { id: string; email: string; name?: string };
@@ -29,7 +30,7 @@ export default function AdminActivity({ customers, selected, onSelect, tick = 0 
   useEffect(() => {
     let live = true;
     fetch(`/api/admin/activity?${query}`, { cache: "no-store" }).then(async (r) => {
-      if (r.status === 428) return window.location.reload();
+      if (r.status === 401 || r.status === 428) return window.dispatchEvent(new Event(SIGNED_OUT));
       const json = (await r.json().catch(() => ({}))) as { entries?: Entry[]; total?: number; error?: string };
       if (!live) return;
       if (!r.ok) setGot({ for: want, entries: null, total: 0, error: json.error ?? `Could not load the activity (${r.status}).` });
@@ -51,8 +52,8 @@ export default function AdminActivity({ customers, selected, onSelect, tick = 0 
   const who = customers.find((c) => c.id === selected);
 
   return (
-    <section className="account-card" id="customer-activity">
-      <h2>Customer activity</h2>
+    <section className="adm-activity">
+      <h1>Activity</h1>
       <p className="muted">
         What each customer did: sign-ins, wrong passwords, password changes, desktop app, downloads and plans, with time, IP address and
         browser or computer. Kept 12 months, then deleted automatically.

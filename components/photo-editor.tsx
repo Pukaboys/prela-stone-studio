@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EDIT_LIMIT, type PhotoCrop } from "@/lib/model";
 import { squareToQuad, type Quad } from "@/lib/perspective";
 
+import { msg, useT } from "@/lib/i18n";
 export type EditSettings = {
   straighten: number;
   vertical: number;
@@ -23,6 +24,8 @@ export type EditSettings = {
   /** Four slab corners (0..1 of the photo): when set, the photo is corrected
    * by perspective so this outline becomes the whole slab. */
   quad?: Quad;
+  /** The corners were pulled to 90° on purpose (photo taken at an angle). */
+  square?: boolean;
 };
 type Pt = { x: number; y: number };
 type Mat = number[]; // 3×3, row-major
@@ -185,7 +188,7 @@ export async function bakeEdit(
   }
   drawWarped(ctx, image, 1, { x: 0, y: 0, w: width, h: height }, toSource, 32, new DOMMatrix());
   const blob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(Error("Could not create the corrected photo."))), "image/jpeg", 0.92),
+    canvas.toBlob((b) => (b ? resolve(b) : reject(Error(msg("Could not create the corrected photo.")))), "image/jpeg", 0.92),
   );
   return { blob, width, height };
 }
@@ -216,12 +219,13 @@ function ToolIcon({ tool }: { tool: Tool }) {
 }
 
 const TOOL_LABEL: Record<Tool, string> = {
-  straighten: "Straighten",
-  vertical: "Vertical perspective",
-  horizontal: "Horizontal perspective",
+  straighten: msg("Straighten"),
+  vertical: msg("Vertical perspective"),
+  horizontal: msg("Horizontal perspective"),
 };
 
 function Dial({ tool, value, active, onClick }: { tool: Tool; value: number; active: boolean; onClick: () => void }) {
+  const t = useT();
   const r = 26, len = 2 * Math.PI * r, frac = Math.min(1, Math.abs(value) / EDIT_LIMIT);
   const shown = Math.round(value);
   return (
@@ -229,8 +233,8 @@ function Dial({ tool, value, active, onClick }: { tool: Tool; value: number; act
       type="button"
       className={"pe-dial" + (active ? " active" : "") + (shown ? " changed" : "")}
       aria-pressed={active}
-      aria-label={`${TOOL_LABEL[tool]}: ${shown}°`}
-      title={TOOL_LABEL[tool]}
+      aria-label={`${t(TOOL_LABEL[tool])}: ${shown}°`}
+      title={t(TOOL_LABEL[tool])}
       onClick={onClick}
     >
       <svg className="pe-ring" viewBox="0 0 60 60" aria-hidden>
@@ -312,6 +316,7 @@ export default function PhotoEditor({
   onCancel: () => void;
   onApply: (image: HTMLImageElement, settings: EditSettings) => Promise<void>;
 }) {
+  const t = useT();
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [preview, setPreview] = useState<HTMLCanvasElement | null>(null);
   const [error, setError] = useState("");
@@ -344,7 +349,7 @@ export default function PhotoEditor({
       setImage(img);
       setPreview(small);
     };
-    img.onerror = () => !cancelled && setError("The slab photo could not be loaded.");
+    img.onerror = () => !cancelled && setError(msg("The slab photo could not be loaded."));
     img.src = src;
     return () => {
       cancelled = true;
@@ -543,10 +548,10 @@ export default function PhotoEditor({
     <div className="pe">
       <div className="pe-top">
         <button type="button" className="pe-pill" onClick={onCancel} disabled={busy}>
-          Cancel
+          {t("Cancel")}
         </button>
         <button type="button" className="pe-reset" onClick={reset} disabled={!changed || busy}>
-          RESET
+          {t("RESET")}
         </button>
         <button type="button" className="pe-pill pe-done" onClick={done} disabled={!image || busy}>
           {busy ? "Saving…" : "Done"}
@@ -562,21 +567,21 @@ export default function PhotoEditor({
         onPointerCancel={endDrag}
         onPointerLeave={() => !action.current && setCursor("default")}
       >
-        <canvas ref={canvas} style={{ width: size.w, height: size.h }} aria-label="Slab photo with crop frame" role="img" />
-        {!image && !error && <p className="pe-status">Loading photo…</p>}
-        {error && <p className="pe-status error">{error}</p>}
+        <canvas ref={canvas} style={{ width: size.w, height: size.h }} aria-label={t("Slab photo with crop frame")} role="img" />
+        {!image && !error && <p className="pe-status">{t("Loading photo…")}</p>}
+        {error && <p className="pe-status error">{t(error)}</p>}
       </div>
       <div className="pe-controls">
-        <div className="pe-dials" role="group" aria-label="Adjustment">
+        <div className="pe-dials" role="group" aria-label={t("Adjustment")}>
           {(["straighten", "vertical", "horizontal"] as Tool[]).map((t) => (
             <Dial key={t} tool={t} value={dials[t]} active={tool === t} onClick={() => setTool(t)} />
           ))}
         </div>
         <div className="pe-readout">
-          {TOOL_LABEL[tool]} <b>{dials[tool].toFixed(1)}°</b>
+          {t(TOOL_LABEL[tool])} <b>{dials[tool].toFixed(1)}°</b>
         </div>
         <Ruler
-          label={TOOL_LABEL[tool]}
+          label={t(TOOL_LABEL[tool])}
           value={dials[tool]}
           onChange={(v) => setDials((d) => ({ ...d, [tool]: v }))}
         />

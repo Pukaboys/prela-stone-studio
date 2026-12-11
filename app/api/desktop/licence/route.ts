@@ -3,12 +3,12 @@
  * GET  → status. Checks in with the website whenever online (each start and
  *        every few hours; ?check=1 forces it): renewals, plan changes and
  *        removed computers. Offline, the app keeps full use for
- *        OFFLINE_GRACE_DAYS since the last check-in, then runs in limited
+ *        OFFLINE_GRACE_HOURS since the last check-in, then runs in limited
  *        (view-only) mode, as it does when the licence has ended.
  * POST { action: "activate", email, password } | { action: "signout" }
  */
 import { body, err, ok } from "@/lib/http";
-import { OFFLINE_GRACE_DAYS, verifyLicence } from "@/lib/licence-token";
+import { OFFLINE_GRACE_HOURS, verifyLicence } from "@/lib/licence-token";
 import { desktopForbidden, desktopRequestOk, deviceId, isDesktop, isLimited, localLicence, localToken, saveLocalToken } from "@/lib/studio-access";
 import { getSetting } from "@/lib/storage";
 
@@ -47,7 +47,7 @@ async function status(force = false) {
     }
   }
   const p = "payload" in lic ? lic.payload : token ? await verifyLicence(token) : null;
-  const sinceCheck = p ? (Date.now() - p.iat) / 864e5 : 0;
+  const sinceCheck = p ? (Date.now() - p.iat) / 3600e3 : 0;
   return {
     ok: lic.ok,
     limited: isLimited(lic),
@@ -56,7 +56,7 @@ async function status(force = false) {
     plan: p?.plan ?? null,
     expiresAt: p ? new Date(p.exp).toISOString() : null,
     lastCheck: p ? new Date(p.iat).toISOString() : null,
-    offlineDaysLeft: p ? Math.max(0, Math.ceil(OFFLINE_GRACE_DAYS - sinceCheck)) : 0,
+    offlineHoursLeft: p ? Math.max(0, Math.ceil(OFFLINE_GRACE_HOURS - sinceCheck)) : 0,
     online,
     server: await server(),
   };

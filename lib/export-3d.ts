@@ -8,13 +8,14 @@
  *
  * Both files use metres (the editor works in millimetres), Y up.
  */
+import { msg } from "@/lib/msg";
 import type { Project } from "@/lib/model";
 import { applyPiecePose, buildPieceGeometry } from "@/lib/piece-mesh";
 
 export type ModelFormat = "glb" | "usdz";
 
 export async function exportAssembly(project: Project, format: ModelFormat): Promise<Blob> {
-  if (!project.pieces.length) throw Error("Add pieces before exporting a 3D model.");
+  if (!project.pieces.length) throw Error(msg("Add pieces before exporting a 3D model."));
   const THREE = await import("three");
 
   // Load every slab photo first; exporters need decoded images.

@@ -1,3 +1,4 @@
+import { fill, type T } from "@/lib/msg";
 import DEFAULT_PROJECT from "@/lib/default-project.json";
 import { validPricing, type Pricing } from "@/lib/pricing";
 import { validEdges, validFinishes, type EdgeCuts, type EdgeFinishes } from "@/lib/edges";
@@ -6,6 +7,7 @@ import {
   containsPolygon,
   holeOutline,
   pieceOutline,
+  pointInPolygon,
   roundedRect,
   tooClose,
   edgeDistance,
@@ -37,6 +39,8 @@ export type PhotoEdit = {
   crop: PhotoCrop;
   /** Four-corner perspective correction (0..1 of the original photo). */
   quad?: { tl: { x: number; y: number }; tr: { x: number; y: number }; br: { x: number; y: number }; bl: { x: number; y: number } };
+  /** The corners were pulled to 90° on purpose (photo taken at an angle). */
+  square?: boolean;
 };
 export const EDIT_LIMIT = 45;
 export type Slab = {
@@ -53,6 +57,13 @@ export type Slab = {
   adjustments?: PhotoAdjustments;
   /** Book-matched slab: show the photo mirrored left–right. */
   mirror?: boolean;
+  /**
+   * Real edge of a slab that is not a full rectangle (cut or broken corners,
+   * slanted sides), as 0..1 of the slab photo. Missing: the whole rectangle.
+   */
+  outline?: Pt[];
+  /** The stock item (Office → Stock) this slab was taken from. */
+  stockId?: string;
   edit?: PhotoEdit;
 };
 export type CutAngle = 0 | 45;
@@ -138,7 +149,16 @@ export type Project = {
   cut?: Partial<CutRules>;
   /** Prices for the quote (optional). */
   pricing?: Pricing;
+  /** Order details (Office): the customer, where the job stands, the due date and notes. */
+  customerId?: string;
+  status?: JobStatus;
+  /** Due date, YYYY-MM-DD. */
+  due?: string;
+  notes?: string;
 };
+/** Where a job stands, in order. */
+export const JOB_STATUSES = ["quote", "approved", "cutting", "finishing", "ready", "installed", "paid", "cancelled"] as const;
+export type JobStatus = (typeof JOB_STATUSES)[number];
 /** Cutting rules saved with a project, besides the saw thickness and edge trim. */
 export type CutRules = {
   /** Space left between neighbouring pieces (snap, auto-arrange, checks); never less than the saw. */
@@ -268,6 +288,42 @@ export function slabCrop(slab: Slab): PhotoCrop {
   return cropFromCalibration(slab) ?? slab.crop ?? fitPhotoCrop(slab);
 }
 
+/** The slab's real edge in slab millimetres (as shown, so mirrored when the photo is); null for a full rectangle. */
+export function slabOutline(slab: Slab): Pt[] | null {
+  if (!slab.outline || slab.outline.length < 3) return null;
+  return slab.outline.map((p) => ({ x: (slab.mirror ? 1 - p.x : p.x) * slab.w, y: p.y * slab.h }));
+}
+/** Stone area of a slab in mm². */
+export const slabArea = (slab: Slab) => {
+  const o = slabOutline(slab);
+  return o ? area(o) : slab.w * slab.h;
+};
+/** True when `pts` lies on the stone, at least `margin` from its edge. */
+export function onStone(edge: Pt[], pts: Pt[], margin: number) {
+  const tolerance = 0.5;
+  if (edgeDistance(edge, pts) < margin - tolerance) return false;
+  const near = (p: Pt, poly: Pt[]) => edgeDistance([p, p], poly) <= tolerance;
+  // Every corner of the piece is on the stone, and no slab corner pokes into the piece.
+  return pts.every((p) => pointInPolygon(p, edge) || near(p, edge)) && edge.every((p) => !pointInPolygon(p, pts) || near(p, pts));
+}
+
+/** Stands in for the slab while a project has none yet. */
+export const NO_SLAB: Slab = { id: "", name: "", w: 3200, h: 2000, thickness: 20, image: "" };
+/** Pieces that were added before there was a slab go onto the first one. */
+export function placeLoosePieces(pr: Project): Project {
+  const first = pr.slabs[0];
+  if (!first) return pr;
+  const known = new Set(pr.slabs.map((s) => s.id));
+  let next = pr;
+  for (const q of pr.pieces) {
+    if (known.has(q.slab)) continue;
+    const f = footprint(q);
+    const spot = findFreeSpot(next, first.id, f.w, f.h, q.id) ?? { x: pr.margin, y: pr.margin };
+    next = { ...next, pieces: next.pieces.map((p) => (p.id === q.id ? { ...p, slab: first.id, ...spot } : p)) };
+  }
+  return next;
+}
+
 /** Geometry for drawing the slab photo in slab millimetre coordinates. */
 export function slabImageRect(slab: Slab) {
   const c = slabCrop(slab);
@@ -393,13 +449,21 @@ export function findFreeSpot(
   const blocked = pr.defects.filter((d) => d.slab === slabId);
   const xs = [pr.margin, ...others.map((o) => o.x + o.w + gap)],
     ys = [pr.margin, ...others.map((o) => o.y + o.h + gap)];
+  const edge = slabOutline(slab);
+  if (edge) {
+    // A slanted or cut edge has no ready corner to pack into: try a fine grid, too.
+    const step = Math.max(20, Math.max(slab.w, slab.h) / 80);
+    for (let x = pr.margin; x <= slab.w - pr.margin - w; x += step) xs.push(x);
+    for (let y = pr.margin; y <= slab.h - pr.margin - h; y += step) ys.push(y);
+  }
   const fits = (x: number, y: number) =>
     x + w <= slab.w - pr.margin &&
     y + h <= slab.h - pr.margin &&
     others.every(
       (o) => x + w + gap <= o.x || o.x + o.w + gap <= x || y + h + gap <= o.y || o.y + o.h + gap <= y,
     ) &&
-    blocked.every((d) => x + w <= d.x || d.x + d.w <= x || y + h <= d.y || d.y + d.h <= y);
+    blocked.every((d) => x + w <= d.x || d.x + d.w <= x || y + h <= d.y || d.y + d.h <= y) &&
+    (!edge || onStone(edge, roundedRect(w, h, undefined, x, y), pr.margin));
   for (const y of [...new Set(ys)].sort((a, b) => a - b))
     for (const x of [...new Set(xs)].sort((a, b) => a - b)) if (fits(x, y)) return { x, y };
   return null;
@@ -407,12 +471,18 @@ export function findFreeSpot(
 
 /**
  * Remove a slab and its defect marks. Its pieces move to the first remaining
- * slab, each into a free spot, keeping the original piece order. Returns the
- * project unchanged if it is the only slab.
+ * slab, each into a free spot, keeping the original piece order. Without
+ * another slab they wait, unplaced, for the next one (placeLoosePieces).
  */
 export function removeSlab(pr: Project, slabId: string): Project {
   const dest = pr.slabs.find((s) => s.id !== slabId);
-  if (!dest) return pr;
+  if (!dest)
+    return {
+      ...pr,
+      slabs: pr.slabs.filter((s) => s.id !== slabId),
+      defects: pr.defects.filter((d) => d.slab !== slabId),
+      pieces: pr.pieces.map((q) => (q.slab === slabId ? { ...q, slab: "" } : q)),
+    };
   let next: Project = {
     ...pr,
     slabs: pr.slabs.filter((s) => s.id !== slabId),
@@ -545,7 +615,7 @@ export function outlineOnSlab(p: Piece): Pt[] {
  * Placement checks. Pieces are compared by their real outlines (circles,
  * arches, curves, free forms), not their bounding boxes.
  */
-export function issues(pr: Project): Issue[] {
+export function issues(pr: Project, t: T = fill): Issue[] {
   const out: Issue[] = [];
   const rules = cutRules(pr),
     gap = pieceGap(pr),
@@ -554,34 +624,39 @@ export function issues(pr: Project): Issue[] {
   for (const p of pr.pieces) {
     const s = pr.slabs.find((s) => s.id === p.slab);
     const b = footprint(p);
-    if (!s) continue;
+    if (!s) {
+      out.push({ id: p.id, kind: "placement", text: t("{name}: not on a slab yet", { name: p.name }) });
+      continue;
+    }
+    const stone = slabOutline(s);
     if (
       p.x < pr.margin ||
       p.y < pr.margin ||
       p.x + b.w > s.w - pr.margin ||
       p.y + b.h > s.h - pr.margin
+      || (stone && !onStone(stone, outlines.get(p.id)!, pr.margin))
     )
-      out.push({ id: p.id, kind: "placement", text: p.name + ": outside usable slab edge" });
+      out.push({ id: p.id, kind: "placement", text: t("{name}: outside usable slab edge", { name: p.name }) });
     if (p.holeW > 0 !== p.holeH > 0)
-      out.push({ id: p.id, kind: "opening", text: p.name + ": invalid opening dimensions" });
+      out.push({ id: p.id, kind: "opening", text: t("{name}: invalid opening dimensions", { name: p.name }) });
     const shape = pieceOutline(p);
     const holes = openingsOf(p).map((o) => ({ o, pts: holeOutline(openingBox(p, o), o.kind, o.r ?? 0) }));
     holes.forEach(({ o, pts }, n) => {
-      const name = `${p.name}: ${o.label || `opening ${n + 1}`}`;
-      if (!(o.w > 0 && o.h > 0) || o.w >= p.w || o.h >= p.h) out.push({ id: p.id, kind: "opening", text: name + " has invalid dimensions" });
-      else if (!containsPolygon(shape, pts)) out.push({ id: p.id, kind: "opening", text: name + " extends outside the piece" });
+      const name = `${p.name}: ${o.label || t("Opening {n}", { n: n + 1 })}`;
+      if (!(o.w > 0 && o.h > 0) || o.w >= p.w || o.h >= p.h) out.push({ id: p.id, kind: "opening", text: t("{name} has invalid dimensions", { name }) });
+      else if (!containsPolygon(shape, pts)) out.push({ id: p.id, kind: "opening", text: t("{name} extends outside the piece", { name }) });
       else if (rules.openingEdge > 0 && edgeDistance(shape, pts) < rules.openingEdge - 1e-6)
-        out.push({ id: p.id, kind: "opening", text: `${name} is closer than ${rules.openingEdge} mm to the piece edge` });
+        out.push({ id: p.id, kind: "opening", text: t("{name} is closer than {mm} mm to the piece edge", { name, mm: rules.openingEdge }) });
       // Openings need space between them, too.
       for (let k = n + 1; k < holes.length; k++)
         if (tooClose(pts, holes[k].pts, holeGap))
-          out.push({ id: p.id, kind: "opening", text: `${name} is closer than ${holeGap} mm to ${holes[k].o.label || `opening ${k + 1}`}` });
+          out.push({ id: p.id, kind: "opening", text: t("{name} is closer than {mm} mm to {other}", { name, mm: holeGap, other: holes[k].o.label || t("Opening {n}", { n: k + 1 }) }) });
     });
     const mine = outlines.get(p.id)!;
     for (const q of pr.pieces) {
       if (q.id <= p.id || q.slab !== p.slab) continue;
       if (tooClose(mine, outlines.get(q.id)!, gap)) {
-        const text = `${p.name} / ${q.name}: overlap or less than ${gap} mm apart`;
+        const text = t("{name} / {other}: overlap or less than {mm} mm apart", { name: p.name, other: q.name, mm: gap });
         out.push({ id: p.id, related: q.id, kind: "placement", text });
       }
     }
@@ -590,7 +665,7 @@ export function issues(pr: Project): Issue[] {
         out.push({
           id: p.id,
           kind: "placement",
-          text: p.name + (rules.defectClearance > 0 ? `: closer than ${rules.defectClearance} mm to a marked defect` : ": intersects a marked defect"),
+          text: rules.defectClearance > 0 ? t("{name}: closer than {mm} mm to a marked defect", { name: p.name, mm: rules.defectClearance }) : t("{name}: intersects a marked defect", { name: p.name }),
         });
     }
   }
@@ -602,6 +677,8 @@ const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.i
 const num = (n: unknown, min: number, max: number) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
 const optNum = (n: unknown, min: number, max: number) => n === undefined || num(n, min, max);
 const oneOf = (v: unknown, options: readonly unknown[]) => options.includes(v);
+/** Ids of stored records (customers, stock items). */
+export const SAFE_ID = /^[a-zA-Z0-9-]{1,64}$/;
 const PHOTO = /^\/(demo-slab\.png|api\/images\?id=[a-zA-Z0-9-]+)$/;
 const isPhoto = (v: unknown) => typeof v === "string" && PHOTO.test(v);
 const isCrop = (c: unknown, min: number, max: number) =>
@@ -625,10 +702,14 @@ function validSlab(s: unknown) {
         isPhoto(edit.source) &&
         [edit.straighten, edit.vertical, edit.horizontal].every((n) => num(n, -EDIT_LIMIT, EDIT_LIMIT)) &&
         isCrop(edit.crop, -10, 10) &&
+        (edit.square === undefined || typeof edit.square === "boolean") &&
         (edit.quad === undefined ||
           (isObj(edit.quad) && [edit.quad.tl, edit.quad.tr, edit.quad.br, edit.quad.bl].every((q) => isPt(q, -0.5, 1.5)))))) &&
     (adj === undefined || (isObj(adj) && [adj.straighten, adj.perspectiveV, adj.perspectiveH].every((n) => num(n, -45, 45)))) &&
-    (s.mirror === undefined || typeof s.mirror === "boolean")
+    (s.mirror === undefined || typeof s.mirror === "boolean") &&
+    (s.outline === undefined ||
+      (Array.isArray(s.outline) && s.outline.length >= 3 && s.outline.length <= 200 && s.outline.every((q) => isPt(q, -0.001, 1.001)))) &&
+    (s.stockId === undefined || (typeof s.stockId === "string" && SAFE_ID.test(s.stockId)))
   );
 }
 
@@ -637,9 +718,11 @@ function validPiece(q: unknown, slabIds: Set<unknown>) {
   return (
     typeof q.id === "string" &&
     typeof q.name === "string" &&
-    slabIds.has(q.slab) &&
+    // "" = not on a slab yet (a project may start without one).
+    (slabIds.has(q.slab) || q.slab === "") &&
     [q.w, q.h].every((n) => num(n, 1e-9, 20000)) &&
-    [q.ax, q.ay, q.holeW, q.holeH].every((n) => num(n, 0, 50000)) &&
+    [q.ax, q.ay].every((n) => num(n, -20000, 50000)) &&
+    [q.holeW, q.holeH].every((n) => num(n, 0, 50000)) &&
     // A rotated piece may overhang the slab edge (flagged by the checks).
     [q.x, q.y].every((n) => num(n, -20000, 50000)) &&
     [q.holeX, q.holeY].every((n) => optNum(n, -20000, 20000)) &&
@@ -695,12 +778,16 @@ export function validProject(input: unknown): input is Project {
   if (!isObj(input)) return false;
   const p = input;
   if (typeof p.name !== "string" || p.name.length > 150) return false;
-  if (!Array.isArray(p.slabs) || !p.slabs.length || p.slabs.length > 30) return false;
+  if (!Array.isArray(p.slabs) || p.slabs.length > 30) return false;
   if (!Array.isArray(p.pieces) || p.pieces.length > 100) return false;
   if (!Array.isArray(p.defects) || p.defects.length > 100) return false;
   if (![p.kerf, p.margin].every((n) => num(n, 0, 500))) return false;
   if (p.cut !== undefined && !(isObj(p.cut) && Object.entries(p.cut).every(([k, v]) => k in CUT_DEFAULTS && num(v, 0, 1000)))) return false;
   if (!validPricing(p.pricing)) return false;
+  if (p.customerId !== undefined && !(typeof p.customerId === "string" && SAFE_ID.test(p.customerId))) return false;
+  if (p.status !== undefined && !oneOf(p.status, JOB_STATUSES)) return false;
+  if (p.due !== undefined && !(typeof p.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.due))) return false;
+  if (p.notes !== undefined && !(typeof p.notes === "string" && p.notes.length <= 4000)) return false;
   if (!p.slabs.every(validSlab)) return false;
   const slabIds = new Set(p.slabs.map((s: Obj) => s.id));
   return p.pieces.every((q) => validPiece(q, slabIds)) && p.defects.every((d) => validDefect(d, slabIds));
