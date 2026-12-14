@@ -124,6 +124,9 @@ html:has(.site) { scroll-behavior: smooth; }
 .site .legal article h2 {font-size: 1.2rem; margin: 34px 0 10px; color: var(--text);}
 .site .legal article p, .site .legal article li {font-size: 0.98rem;}
 .site .legal article ul {padding-left: 1.2em; margin: 0 0 12px;}
+.site .not-found {padding: 96px 0 120px; min-height: 50vh;}
+.site .not-found h1 {font-size: clamp(2rem, 4vw, 2.6rem); margin: 6px 0 10px;}
+.site .not-found .muted {margin: 0 0 28px;}
 .site .legal article li {margin-bottom: 6px;}
 .site .legal article a {color: var(--accent);}
 .site .legal article table {width: 100%; border-collapse: collapse; margin: 10px 0 16px; font-size: 0.92rem; display: block; overflow-x: auto;}
@@ -232,6 +235,8 @@ html:has(.site) { scroll-behavior: smooth; }
 .site .plan-option { display: grid; gap: 8px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: #161e22; }
 .site .plan-head { display: flex; align-items: center; gap: 10px; }
 .site .plan-option .price { font-size: 1.8rem; }
+.site .plan-option .btn { justify-self: start; margin-top: 4px; }
+.site .pay-note { margin: 14px 0 0; }
 .site .sandbox-note { color: #ffd88a; font-size: 0.88rem; }
 .site .download-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .site .device-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }

@@ -62,8 +62,17 @@ bank transfer. You then sign in at https://jeoadmin.jeostonestudio.com, find the
 customer and press "Add plan" with the amount paid. Prices and plans are in
 lib/plans.ts (Monthly €19, Yearly €199; 2 computers each, 1 during the trial).
 Adding a plan again extends from the current end date; "End now" locks a
-customer out. Plans do not renew by themselves. (Online payment is not built
-in; an earlier PayPal checkout is in the git history.)
+customer out. Plans do not renew by themselves.
+
+Card payment with POK (lib/pok.ts): off until POK_KEY_ID, POK_KEY_SECRET and
+POK_MERCHANT_ID are set (plus SITE_URL). Then My account shows "Pay €… by
+card" under each plan; the customer pays on POK's page and comes back to
+/account. POK also calls /api/pay/pok/webhook. Either way the site asks POK
+itself whether the order is paid (POK webhooks are not signed) and extends
+the licence once, if amount, currency (EUR) and reference match. The payment
+shows as "Card payment (POK)" on the customer and in the activity log.
+Start with POK_ENV unset (staging, test cards) and set POK_ENV=production
+when POK approves you.
 
 - Online studio (/studio): needs a signed-in account with an active licence.
   Each account only sees its own projects. One account can be signed in on
@@ -76,8 +85,8 @@ in; an earlier PayPal checkout is in the git history.)
   activates that computer. The licence is a signed token stored on the
   computer. When online the app checks the subscription on every start and
   every few hours (renewals, plan changes, removed computers). Offline it
-  keeps full use for 7 days since the last check (OFFLINE_GRACE_DAYS in
-  lib/licence-token.ts); after that, or when the licence has ended, it runs
+  keeps full use for 24 hours since the last check (OFFLINE_GRACE_HOURS in
+  lib/licence-token.ts) and shows a "No internet connection" warning; after that, or when the licence has ended, it runs
   in limited mode: projects can be opened and viewed, but adding pieces,
   saving, slab photos, exports and downloads are switched off until a check
   succeeds ("Check again"). Customers can remove a computer on My account.
@@ -105,6 +114,9 @@ Environment variables on the host (Hostinger: website → Environment variables)
 | SMTP_SECURE | Optional: `ssl` (default on 465) or `starttls` (587) |
 | MAIL_FROM | Optional sender name, e.g. `Jeo Stone Studio <info@your-domain.com>` |
 | CRON_SECRET | Optional, 16+ characters: lets a cron job call `/api/cron/reminders` with the header `Authorization: Bearer <secret>` (or `?key=…`, which ends up in access logs) |
+| POK_KEY_ID, POK_KEY_SECRET | Card payments: the API key from the POK merchant dashboard. Keep the secret private |
+| POK_MERCHANT_ID | Card payments: your POK merchant id |
+| POK_ENV | `production` for real payments; anything else (or unset) uses POK's staging (test) system |
 | PROXY_HOPS | Optional, default `1`: how many proxies of your host sit in front of the app. Rate limits use the visitor address those proxies add to X-Forwarded-For; addresses the visitor sends themselves are ignored. If every visitor shows the same IP in the admin activity log, raise it by one |
 
 The public half of the licence key is built into the app

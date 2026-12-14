@@ -38,6 +38,8 @@ export default function AccountPage() {
   const [downloads, setDownloads] = useState<Record<string, number | null>>({});
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [pw, setPw] = useState({ current: "", next: "" });
+  const [cardPay, setCardPay] = useState(false);
+  const [paying, setPaying] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/auth/me", { cache: "no-store" })
@@ -58,7 +60,57 @@ export default function AccountPage() {
         setDownloads(v.downloads ?? {});
       })
       .catch(() => undefined);
+    fetch("/api/pay/pok", { cache: "no-store" })
+      .then((r) => r.json() as Promise<{ enabled?: boolean }>)
+      .then((v) => setCardPay(!!v.enabled))
+      .catch(() => undefined);
   }, []);
+
+  // Back from POK's payment page: /account?payment=<ref> (or =failed).
+  useEffect(() => {
+    const ref = new URLSearchParams(window.location.search).get("payment");
+    if (!ref) return;
+    window.history.replaceState(null, "", "/account");
+    let stop = false;
+    (async () => {
+      await Promise.resolve();
+      if (ref === "failed") {
+        setMessage({ kind: "error", text: msg("The card payment was not completed. No money was taken.") });
+        return;
+      }
+      for (let i = 0; i < 12 && !stop; i++) {
+        try {
+          const r = await post<{ state: string; account?: PublicAccount }>("/api/pay/pok", { action: "check", ref });
+          if (r.state === "paid") {
+            if (r.account) setAccount(r.account);
+            setMessage({ kind: "ok", text: msg("Payment received. Thank you! Your licence is extended.") });
+            return;
+          }
+          if (r.state === "unknown") return;
+        } catch {
+          /* try again */
+        }
+        setMessage({ kind: "ok", text: msg("Waiting for POK to confirm the payment…") });
+        await new Promise((res) => setTimeout(res, 5000));
+      }
+      if (!stop) setMessage({ kind: "ok", text: msg("POK has not confirmed the payment yet. Your licence is extended as soon as it does; you can close this page.") });
+    })();
+    return () => {
+      stop = true;
+    };
+  }, []);
+
+  const payByCard = async (plan: string) => {
+    setPaying(plan);
+    setMessage(null);
+    try {
+      const { url } = await post<{ url: string }>("/api/pay/pok", { plan });
+      window.location.assign(url);
+    } catch (e) {
+      setPaying(null);
+      setMessage({ kind: "error", text: e instanceof Error ? e.message : String(e) });
+    }
+  };
 
   const onError = useCallback((text: string) => setMessage({ kind: "error", text }), []);
 
@@ -171,10 +223,16 @@ export default function AccountPage() {
                   €{p.price} <small>{t(p.per)}</small>
                 </p>
                 <p className="muted">{t("Every feature · online studio + {n} computers", { n: p.devices })}</p>
+                {cardPay && (
+                  <button className="btn btn-primary" disabled={paying !== null} onClick={() => payByCard(p.id)}>
+                    {paying === p.id ? t("Opening POK…") : t("Pay €{price} by card", { price: p.price })}
+                  </button>
+                )}
               </div>
             ))}
           </div>
-          <h3>{t("How to buy")}</h3>
+          {cardPay && <p className="muted pay-note">{t("Card payments are handled securely by POK. Your licence is extended as soon as the payment is confirmed.")}</p>}
+          <h3>{cardPay ? t("Or pay by bank transfer") : t("How to buy")}</h3>
           <ol className="buy-steps">
             <li>{t("Contact us with the plan you want and your account email ({email}).", { email: account.email })}</li>
             <li>{t("We send you the bank details; pay by bank transfer.")}</li>

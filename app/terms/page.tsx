@@ -60,7 +60,7 @@ export default function Terms() {
       <h2>6. Plans, prices and payment</h2>
       <ul>
         <li>Plans, prices and the number of computers included are shown on the website and on your account page when you buy.</li>
-        <li>All fees are payable in advance, by bank transfer or another method we accept. Your licence is activated or extended once the payment arrives.</li>
+        <li>All fees are payable in advance, by bank transfer, by card through POK, or another method we accept. Your licence is activated or extended once the payment arrives.</li>
         <li>Prices do not include VAT or other taxes, unless stated. You pay any bank charges and taxes due.</li>
         <li>
           <b>No refunds.</b> All payments are final. Fees are not refundable, in whole or in part, for any reason, including unused time, unused computers,

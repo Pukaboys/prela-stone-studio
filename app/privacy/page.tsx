@@ -37,7 +37,7 @@ export default function Privacy() {
             <td>Contract; legitimate interest</td>
           </tr>
           <tr>
-            <td>Payments: plan, amount, date, payment reference, and the payer details shown on the bank transfer</td>
+            <td>Payments: plan, amount, date, payment reference, and the payer details shown on the bank transfer, or the card payment result and reference from POK</td>
             <td>Activate your licence, keep accounts, meet tax obligations</td>
             <td>Contract; legal obligation</td>
           </tr>
@@ -91,6 +91,10 @@ export default function Privacy() {
         <li>
           <b>Hosting:</b> our servers are rented from {LEGAL.hosting}, which stores the data on our behalf under a data processing agreement. Our email is
           handled on the same servers.
+        </li>
+        <li>
+          <b>Card payments:</b> if you pay by card, the payment is processed by POK (pokpay.io), which receives the payment details on its own page. We
+          receive only the amount, the result and a reference; we never see or store your card number.
         </li>
         <li>
           <b>Fonts:</b> website pages load the &ldquo;Inter&rdquo; font from Google Fonts (Google Ireland Limited). Your browser therefore sends your IP

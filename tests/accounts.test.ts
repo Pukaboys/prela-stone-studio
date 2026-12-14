@@ -351,6 +351,19 @@ describe("browser limit (online studio)", () => {
     expect(await accounts.readLinkToken("handover", await accounts.makeLinkToken("handover", now, -1))).toBeNull(); // expired
     expect(await accounts.readLinkToken("reset", await accounts.makeLinkToken("handover", now, 1))).toBeNull();
   });
+  it("the owner can confirm a customer's email by hand when the link cannot arrive", async () => {
+    const nora = (await accounts.findByEmail("nora@example.com"))!;
+    nora.emailVerified = false;
+    await accounts.saveAccount(nora);
+    const ask = (cookie?: string) => admin.POST(req("admin/accounts", { body: { accountId: nora.id, action: "confirm" }, cookie }));
+    expect((await ask()).status).toBe(401);
+    expect((await accounts.findByEmail("nora@example.com"))!.emailVerified).toBe(false);
+    const oc = await adminSignIn("owner@example.com", "slab-planner-2026", ownerRecovery.shift());
+    const r = await ask(oc);
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { account: { emailVerified: boolean } }).account.emailVerified).toBe(true);
+    expect((await accounts.findByEmail("nora@example.com"))!.emailVerified).toBe(true);
+  });
   it("without email, a forgotten password is shown to the owner until it is solved", async () => {
     const forgot = await import("@/app/api/auth/forgot/route");
     const ask = async (email: string) => (await forgot.POST(req("auth/forgot", { body: { email }, ip: ip() }))).json();

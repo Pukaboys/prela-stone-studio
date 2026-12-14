@@ -1,0 +1,13 @@
+# Jeo Stone Studio
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /studio
+Disallow: /account
+Disallow: /admin
+Disallow: /office
+Disallow: /share
+Disallow: /reset
+Disallow: /verify
+
+Sitemap: https://jeostonestudio.com/sitemap.xml

@@ -12,7 +12,8 @@ import { planById } from "@/lib/plans";
  * on licences after they pay. GET lists accounts and the activity log;
  * POST { accountId, action: "grant", plan, amount, note } adds a paid plan,
  * { action: "end" } ends the licence now, { action: "signout" } signs the
- * customer out of every browser, { action: "reset" } makes a one-time link
+ * customer out of every browser, { action: "confirm" } marks the email address
+ * as confirmed (when the confirmation email cannot reach the customer), { action: "reset" } makes a one-time link
  * with which a customer who forgot the password sets a new one. Every action is written to the activity log.
  */
 const row = (a: Account) => ({ ...publicAccount(a), createdAt: a.createdAt, resetAsked: a.resetAsked });
@@ -65,6 +66,17 @@ export async function POST(req: Request) {
     await saveAccount(a);
     await logActivity(req, a, "Signed out of every browser by the owner", { by });
     await audit(req, by, "Signed out of every browser", a.email, `${count} browser${count === 1 ? "" : "s"}`);
+    return ok({ account: row(a) });
+  }
+  if (b.action === "confirm") {
+    // For a customer whose confirmation email cannot arrive (e.g. their provider refuses our mail).
+    // Never for the address that would become the owner: that one must be proven by its own link.
+    if ((await ownerStatus(a)) === "pending") return err(403, "This address can only be confirmed with its own link.");
+    if (a.emailVerified !== false) return ok({ account: row(a) });
+    a.emailVerified = true;
+    await saveAccount(a);
+    await logActivity(req, a, "Email address confirmed by the owner", { by });
+    await audit(req, by, "Confirmed email address", a.email, "confirmed by hand");
     return ok({ account: row(a) });
   }
   if (b.action === "reset") {

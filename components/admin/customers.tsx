@@ -221,6 +221,22 @@ function Detail({ customer: c, onChanged, onActivity }: { customer: Customer; on
         <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={makeLink}>
           Forgot password
         </button>
+        {!c.emailVerified && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={busy}
+            onClick={() =>
+              run(
+                { action: "confirm" },
+                `Confirm ${c.email} by hand? Do this only when you know the address is theirs (e.g. they wrote to you from it) and the confirmation email did not arrive.`,
+                "Email address confirmed. The studio is open for them.",
+              )
+            }
+          >
+            Confirm email
+          </button>
+        )}
         {c.browsers.length > 0 && (
           <button
             type="button"

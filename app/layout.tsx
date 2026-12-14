@@ -11,9 +11,29 @@ export const metadata: Metadata = {
   other: {
     "codex-preview": "development",
   },
+  metadataBase: new URL("https://jeostonestudio.com"),
   icons: {
-    icon: "/favicon.svg",
-    shortcut: "/favicon.svg",
+    icon: [
+      { url: "/favicon.svg", type: "image/svg+xml" },
+      { url: "/favicon.ico", sizes: "16x16 32x32 48x48 64x64" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: "/apple-touch-icon.png",
+  },
+  // Link previews (WhatsApp, Facebook, LinkedIn, X…): public/og-image.png, 1200 × 630
+  openGraph: {
+    type: "website",
+    siteName: "Jeo Stone Studio",
+    title: "Jeo Stone Studio · See it before you cut it",
+    description: "Slab layout, vein matching, 3D preview and cut lists for stone fabricators.",
+    url: "/",
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Jeo Stone Studio: slab layout with pieces placed on a marble slab" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Jeo Stone Studio · See it before you cut it",
+    description: "Slab layout, vein matching, 3D preview and cut lists for stone fabricators.",
+    images: ["/og-image.png"],
   },
 };
 
