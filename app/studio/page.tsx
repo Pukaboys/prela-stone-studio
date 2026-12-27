@@ -781,6 +781,11 @@ function StudioApp({ user }: { user: StudioUser }) {
       box: assembly ? assemblyBox : undefined,
     };
   }
+  /** Saving a PDF in the desktop app failed (the website prints instead). */
+  const pdfFailed = (e: unknown) => {
+    console.error(e);
+    toast.error(t("Could not save the PDF."));
+  };
   /** Assembly: the final place of a piece, next to its neighbours and never inside them. */
   function settle(id: string, to: Partial<Piece>, hold: boolean, mmPerPixel = 0, project = current.current) {
     const lines: Guide[] = [];
@@ -1956,7 +1961,7 @@ function StudioApp({ user }: { user: StudioUser }) {
               onPrint={async () => {
                 const { reportHtml, printHtml } = await import("@/lib/print-report");
                 const { DEFAULT_PRICING } = await import("@/lib/production");
-                printHtml(reportHtml(current.current, { t, lang, quote: { ...DEFAULT_PRICING, ...current.current.pricing } }));
+                await printHtml(reportHtml(current.current, { t, lang, quote: { ...DEFAULT_PRICING, ...current.current.pricing } }), current.current.name).catch(pdfFailed);
               }}
               onCustomerPdf={async () => {
                 const [{ customerQuoteHtml }, { printHtml }, { loadCompany }, { DEFAULT_PRICING }] = await Promise.all([
@@ -1975,14 +1980,15 @@ function StudioApp({ user }: { user: StudioUser }) {
                   : null;
                 const shareLang = share?.lang;
                 if (isLang(shareLang)) await loadLang(shareLang);
-                printHtml(
+                await printHtml(
                   customerQuoteHtml(p, {
                     lang: isLang(shareLang) ? shareLang : lang,
                     company: loadCompany(),
                     pricing: { ...DEFAULT_PRICING, ...p.pricing },
                     shareUrl: share?.url,
                   }),
-                );
+                  p.name,
+                ).catch(pdfFailed);
               }}
               onSend={() => setDialog("share")}
             />
@@ -2096,7 +2102,7 @@ function StudioApp({ user }: { user: StudioUser }) {
               <button
                 onClick={async () => {
                   const { reportHtml, printHtml } = await import("@/lib/print-report");
-                  printHtml(reportHtml(current.current, { t, lang }));
+                  await printHtml(reportHtml(current.current, { t, lang }), current.current.name).catch(pdfFailed);
                 }}
               >
                 <Printer /> {t("Print cut list / Save PDF")}
@@ -2125,7 +2131,14 @@ function StudioApp({ user }: { user: StudioUser }) {
               <button onClick={exportSvg}>
                 <ScanLine /> {t("Download assembly SVG")}
               </button>
-              <button onClick={() => window.print()}>
+              <button
+                onClick={async () => {
+                  const { desktopSavePdf } = await import("@/lib/print-report");
+                  const save = desktopSavePdf();
+                  if (save) await save(undefined, current.current.name).catch(pdfFailed);
+                  else window.print();
+                }}
+              >
                 <Download /> {t("Print layout / Save PDF")}
               </button>
               <p className="hint">

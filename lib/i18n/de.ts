@@ -432,6 +432,7 @@ const dict: Record<string, string> = {
   "Message to the customer (optional)": "Nachricht an den Kunden (optional)",
   "Here is the layout of your kitchen worktop…": "Hier ist der Plan Ihrer Küchenarbeitsplatte…",
   "Customer's language": "Sprache des Kunden",
+  "Could not save the PDF.": "PDF konnte nicht gespeichert werden.",
   "Show the pieces": "Teile anzeigen",
   "Show the price from the quote": "Preis aus dem Angebot anzeigen",
   "Update link with the latest version": "Link mit der neuesten Version aktualisieren",

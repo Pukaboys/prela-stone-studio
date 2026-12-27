@@ -115,8 +115,24 @@ ${slabs}${quoteHtml}
 </body></html>`;
 }
 
-/** Print an HTML document through a hidden iframe (Save as PDF from the dialog). */
-export function printHtml(html: string) {
+type Desktop = { savePdf?: (html?: string, name?: string) => Promise<string> };
+/**
+ * The desktop app saves PDFs itself (Windows' print dialog often lists no
+ * PDF printer); undefined on the website.
+ */
+export const desktopSavePdf = () =>
+  typeof window === "undefined" ? undefined : (window as unknown as { jeoDesktop?: Desktop }).jeoDesktop?.savePdf;
+
+/**
+ * Print an HTML document through a hidden iframe (Save as PDF from the
+ * dialog). In the desktop app: straight to a PDF file named `name`.
+ */
+export async function printHtml(html: string, name = "") {
+  const save = desktopSavePdf();
+  if (save) {
+    await save(html, name);
+    return;
+  }
   const frame = document.createElement("iframe");
   frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
   document.body.appendChild(frame);

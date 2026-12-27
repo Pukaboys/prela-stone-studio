@@ -432,6 +432,7 @@ const dict: Record<string, string> = {
   "Message to the customer (optional)": "Μήνυμα στον πελάτη (προαιρετικά)",
   "Here is the layout of your kitchen worktop…": "Ορίστε το σχέδιο για τον πάγκο της κουζίνας σας…",
   "Customer's language": "Γλώσσα πελάτη",
+  "Could not save the PDF.": "Δεν ήταν δυνατή η αποθήκευση του PDF.",
   "Show the pieces": "Εμφάνιση των κομματιών",
   "Show the price from the quote": "Εμφάνιση της τιμής από την προσφορά",
   "Update link with the latest version": "Ενημέρωση συνδέσμου με την τελευταία έκδοση",

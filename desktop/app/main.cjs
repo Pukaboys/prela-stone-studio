@@ -7,7 +7,7 @@
 //   macOS:   ~/Library/Application Support/Jeo Stone Studio/data
 "use strict";
 
-const { app, BrowserWindow, Menu, dialog, safeStorage, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, safeStorage, session, shell } = require("electron");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
@@ -184,6 +184,8 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      // Only adds window.jeoDesktop.savePdf (see preload.cjs).
+      preload: path.join(__dirname, "preload.cjs"),
       // No developer tools in the version customers get.
       devTools: !app.isPackaged,
     },
@@ -206,12 +208,52 @@ function createWindow() {
   mainWindow.on("closed", () => (mainWindow = null));
 }
 
+// ---------------------------------------------------------------- PDF
+// "Save PDF" in the studio: ask where, write the PDF, open it. The Windows
+// print dialog often lists no PDF printer, so this does not go through it.
+const MAX_PDF_HTML = 40 * 1024 * 1024;
+ipcMain.handle("jeo:save-pdf", async (event, request) => {
+  const sender = event.sender;
+  if (!mainWindow || sender !== mainWindow.webContents || !isInternal(event.senderFrame?.url || "")) return "";
+  const html = typeof request?.html === "string" ? request.html : "";
+  if (html.length > MAX_PDF_HTML) throw new Error(tr("The document is too large to save as PDF."));
+  const clean = String(request?.name || "").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").trim().slice(0, 120);
+  // The smoke test saves without asking (JEO_SMOKE_PDF names the folder).
+  const smokeDir = process.env.JEO_SMOKE_TEST === "1" ? process.env.JEO_SMOKE_PDF : "";
+  const { canceled, filePath } = smokeDir
+    ? { canceled: false, filePath: path.join(smokeDir, (clean || "Jeo Stone Studio") + ".pdf") }
+    : await dialog.showSaveDialog(mainWindow, {
+        title: tr("Save PDF"),
+        defaultPath: path.join(app.getPath("documents"), (clean || "Jeo Stone Studio") + ".pdf"),
+        filters: [{ name: "PDF", extensions: ["pdf"] }],
+      });
+  if (canceled || !filePath) return "";
+  const options = { printBackground: true, pageSize: "A4", preferCSSPageSize: true, margins: { marginType: "default" } };
+  let data;
+  if (html) {
+    // A hidden, script-free window for the document (its images may come from the studio).
+    const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, javascript: false } });
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    win.webContents.on("will-navigate", (e) => e.preventDefault());
+    try {
+      await win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html), { baseURLForDataURL: baseUrl + "/" });
+      data = await win.webContents.printToPDF(options);
+    } finally {
+      win.destroy();
+    }
+  } else data = await sender.printToPDF(options);
+  await fs.promises.writeFile(filePath, data);
+  if (!smokeDir) shell.openPath(filePath);
+  return filePath;
+});
+
 // ---------------------------------------------------------------- language
 // The menu and the app's own messages follow the language chosen in the
 // studio (lib/i18n.ts keeps it in the "jeo-lang" cookie), else the
 // computer's language. English is the key, as on the website.
 const TEXTS = {
   sq: {
+    "Save PDF": "Ruaj PDF", "The document is too large to save as PDF.": "Dokumenti është shumë i madh për t’u ruajtur si PDF.",
     File: "Skedari", "Open Data Folder": "Hap dosjen e të dhënave", Exit: "Dil", Close: "Mbyll",
     Edit: "Ndrysho", Undo: "Zhbëj", Redo: "Ribëj", Cut: "Prit", Copy: "Kopjo", Paste: "Ngjit", Delete: "Fshi", "Select All": "Përzgjidh të gjitha",
     View: "Pamja", Reload: "Ringarko", "Full Screen": "Ekran i plotë", "Actual Size": "Madhësia reale", "Zoom In": "Zmadho", "Zoom Out": "Zvogëlo",
@@ -226,6 +268,7 @@ const TEXTS = {
     "Jeo Stone Studio could not start": "Jeo Stone Studio nuk u nis dot",
   },
   it: {
+    "Save PDF": "Salva PDF", "The document is too large to save as PDF.": "Il documento è troppo grande per essere salvato come PDF.",
     File: "File", "Open Data Folder": "Apri cartella dati", Exit: "Esci", Close: "Chiudi",
     Edit: "Modifica", Undo: "Annulla", Redo: "Ripeti", Cut: "Taglia", Copy: "Copia", Paste: "Incolla", Delete: "Elimina", "Select All": "Seleziona tutto",
     View: "Visualizza", Reload: "Ricarica", "Full Screen": "Schermo intero", "Actual Size": "Dimensioni reali", "Zoom In": "Ingrandisci", "Zoom Out": "Riduci",
@@ -240,6 +283,7 @@ const TEXTS = {
     "Jeo Stone Studio could not start": "Impossibile avviare Jeo Stone Studio",
   },
   de: {
+    "Save PDF": "PDF speichern", "The document is too large to save as PDF.": "Das Dokument ist zu groß, um es als PDF zu speichern.",
     File: "Datei", "Open Data Folder": "Datenordner öffnen", Exit: "Beenden", Close: "Schließen",
     Edit: "Bearbeiten", Undo: "Rückgängig", Redo: "Wiederholen", Cut: "Ausschneiden", Copy: "Kopieren", Paste: "Einfügen", Delete: "Löschen", "Select All": "Alles auswählen",
     View: "Ansicht", Reload: "Neu laden", "Full Screen": "Vollbild", "Actual Size": "Originalgröße", "Zoom In": "Vergrößern", "Zoom Out": "Verkleinern",
@@ -254,6 +298,7 @@ const TEXTS = {
     "Jeo Stone Studio could not start": "Jeo Stone Studio konnte nicht gestartet werden",
   },
   es: {
+    "Save PDF": "Guardar PDF", "The document is too large to save as PDF.": "El documento es demasiado grande para guardarlo como PDF.",
     File: "Archivo", "Open Data Folder": "Abrir carpeta de datos", Exit: "Salir", Close: "Cerrar",
     Edit: "Editar", Undo: "Deshacer", Redo: "Rehacer", Cut: "Cortar", Copy: "Copiar", Paste: "Pegar", Delete: "Eliminar", "Select All": "Seleccionar todo",
     View: "Ver", Reload: "Recargar", "Full Screen": "Pantalla completa", "Actual Size": "Tamaño real", "Zoom In": "Acercar", "Zoom Out": "Alejar",
@@ -268,6 +313,7 @@ const TEXTS = {
     "Jeo Stone Studio could not start": "Jeo Stone Studio no pudo iniciarse",
   },
   fr: {
+    "Save PDF": "Enregistrer en PDF", "The document is too large to save as PDF.": "Le document est trop volumineux pour être enregistré en PDF.",
     File: "Fichier", "Open Data Folder": "Ouvrir le dossier des données", Exit: "Quitter", Close: "Fermer",
     Edit: "Édition", Undo: "Annuler", Redo: "Rétablir", Cut: "Couper", Copy: "Copier", Paste: "Coller", Delete: "Supprimer", "Select All": "Tout sélectionner",
     View: "Affichage", Reload: "Recharger", "Full Screen": "Plein écran", "Actual Size": "Taille réelle", "Zoom In": "Zoom avant", "Zoom Out": "Zoom arrière",
@@ -282,6 +328,7 @@ const TEXTS = {
     "Jeo Stone Studio could not start": "Jeo Stone Studio n'a pas pu démarrer",
   },
   pt: {
+    "Save PDF": "Guardar PDF", "The document is too large to save as PDF.": "O documento é demasiado grande para guardar como PDF.",
     File: "Ficheiro", "Open Data Folder": "Abrir pasta de dados", Exit: "Sair", Close: "Fechar",
     Edit: "Editar", Undo: "Anular", Redo: "Refazer", Cut: "Cortar", Copy: "Copiar", Paste: "Colar", Delete: "Eliminar", "Select All": "Selecionar tudo",
     View: "Ver", Reload: "Recarregar", "Full Screen": "Ecrã inteiro", "Actual Size": "Tamanho real", "Zoom In": "Ampliar", "Zoom Out": "Reduzir",
@@ -296,6 +343,7 @@ const TEXTS = {
     "Jeo Stone Studio could not start": "Não foi possível iniciar o Jeo Stone Studio",
   },
   el: {
+    "Save PDF": "Αποθήκευση PDF", "The document is too large to save as PDF.": "Το έγγραφο είναι πολύ μεγάλο για αποθήκευση ως PDF.",
     File: "Αρχείο", "Open Data Folder": "Άνοιγμα φακέλου δεδομένων", Exit: "Έξοδος", Close: "Κλείσιμο",
     Edit: "Επεξεργασία", Undo: "Αναίρεση", Redo: "Επανάληψη", Cut: "Αποκοπή", Copy: "Αντιγραφή", Paste: "Επικόλληση", Delete: "Διαγραφή", "Select All": "Επιλογή όλων",
     View: "Προβολή", Reload: "Επαναφόρτωση", "Full Screen": "Πλήρης οθόνη", "Actual Size": "Πραγματικό μέγεθος", "Zoom In": "Μεγέθυνση", "Zoom Out": "Σμίκρυνση",
@@ -310,6 +358,7 @@ const TEXTS = {
     "Jeo Stone Studio could not start": "Δεν ήταν δυνατή η εκκίνηση του Jeo Stone Studio",
   },
   tr: {
+    "Save PDF": "PDF olarak kaydet", "The document is too large to save as PDF.": "Belge PDF olarak kaydedilemeyecek kadar büyük.",
     File: "Dosya", "Open Data Folder": "Veri klasörünü aç", Exit: "Çıkış", Close: "Kapat",
     Edit: "Düzen", Undo: "Geri al", Redo: "Yinele", Cut: "Kes", Copy: "Kopyala", Paste: "Yapıştır", Delete: "Sil", "Select All": "Tümünü seç",
     View: "Görünüm", Reload: "Yeniden yükle", "Full Screen": "Tam ekran", "Actual Size": "Gerçek boyut", "Zoom In": "Yakınlaştır", "Zoom Out": "Uzaklaştır",
@@ -324,6 +373,7 @@ const TEXTS = {
     "Jeo Stone Studio could not start": "Jeo Stone Studio başlatılamadı",
   },
   pl: {
+    "Save PDF": "Zapisz PDF", "The document is too large to save as PDF.": "Dokument jest zbyt duży, aby zapisać go jako PDF.",
     File: "Plik", "Open Data Folder": "Otwórz folder danych", Exit: "Zakończ", Close: "Zamknij",
     Edit: "Edycja", Undo: "Cofnij", Redo: "Ponów", Cut: "Wytnij", Copy: "Kopiuj", Paste: "Wklej", Delete: "Usuń", "Select All": "Zaznacz wszystko",
     View: "Widok", Reload: "Odśwież", "Full Screen": "Pełny ekran", "Actual Size": "Rzeczywisty rozmiar", "Zoom In": "Powiększ", "Zoom Out": "Pomniejsz",
@@ -482,7 +532,8 @@ app.on("activate", () => {
  * build without opening a window.
  */
 async function smokeTest() {
-  const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } });
+  const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, preload: path.join(__dirname, "preload.cjs") } });
+  mainWindow = win;
   // Optional: activate with a test account first (JEO_SMOKE_EMAIL / JEO_SMOKE_PASSWORD).
   let activation = null;
   if (process.env.JEO_SMOKE_EMAIL) {
@@ -508,6 +559,10 @@ async function smokeTest() {
       licence: await (await fetch("/api/desktop/licence")).json(),
       saveStatus: save.status,
       savedProjects: listRes.ok ? list.length : "locked (" + listRes.status + ")",
+      // JEO_SMOKE_PDF: save a document and the page as PDF into that folder.
+      pdf: ${JSON.stringify(!!process.env.JEO_SMOKE_PDF)} && window.jeoDesktop
+        ? [await window.jeoDesktop.savePdf("<h1>Smoke test</h1><img src='/demo-slab.png' width='300'>", "smoke-document"), await window.jeoDesktop.savePdf(undefined, "smoke-page")]
+        : typeof window.jeoDesktop?.savePdf,
     };
   })()`);
   const line = "SMOKE " + JSON.stringify({ activation, ...report, dataDir: process.env.DATA_DIR, serverDir });

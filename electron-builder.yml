@@ -14,6 +14,7 @@ directories:
 
 files:
   - main.cjs
+  - preload.cjs
   - package.json
   # SHA-256 of resources/server.asar, written by desktop/before-pack.cjs.
   - server-integrity.json

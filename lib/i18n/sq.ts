@@ -432,6 +432,7 @@ const dict: Record<string, string> = {
   "Message to the customer (optional)": "Mesazh për klientin (opsional)",
   "Here is the layout of your kitchen worktop…": "Ja plani i banakut të kuzhinës suaj…",
   "Customer's language": "Gjuha e klientit",
+  "Could not save the PDF.": "PDF-ja nuk u ruajt dot.",
   "Show the pieces": "Shfaq pjesët",
   "Show the price from the quote": "Shfaq çmimin nga oferta",
   "Update link with the latest version": "Përditëso linkun me versionin e fundit",
