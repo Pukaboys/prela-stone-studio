@@ -2,7 +2,7 @@
  * The studio's side of customer approval links (see lib/shares.ts).
  *
  *   GET    ?projectId=  the project's link and the customer's answers (or null)
- *   POST   { projectId, showPrice, firm, message }  share the saved project (again)
+ *   POST   { projectId, showPrice, showPieces, firm, message }  share the saved project (again)
  *   DELETE ?projectId=  stop sharing
  *
  * Links live on the website. In the desktop app the local server first
@@ -82,6 +82,7 @@ export async function POST(req: Request) {
     const s = await shareProject(access.prefix, access.account?.id ?? null, project, {
       ...b,
       showPrice: typeof b.showPrice === "boolean" ? b.showPrice : undefined,
+      showPieces: typeof b.showPieces === "boolean" ? b.showPieces : undefined,
     });
     if (access.account) await logActivity(req, access.account, "Customer approval link shared", { detail: project.name.slice(0, 100) });
     return ok({ share: shareSummary(s, await linkUrl(req, s)) });

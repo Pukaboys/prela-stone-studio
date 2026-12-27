@@ -39,6 +39,8 @@ export type Share = {
   /** Photo ids (in <prefix>images/) the public link may show. */
   images: string[];
   showPrice: boolean;
+  /** Show the piece list (missing on links from before: shown). */
+  showPieces?: boolean;
   /** Fabricator name shown to the customer. */
   firm: string;
   /** Note to the customer. */
@@ -70,6 +72,8 @@ export type PublicShare = {
   /** When this version was shared; the customer's answer must name it. */
   updatedAt: string;
   quote: PublicQuote | null;
+  /** Show the piece list under the 3D view. */
+  showPieces: boolean;
   currency: string;
   /** Offcuts %, named in the stone line of the quote. */
   waste: number;
@@ -136,7 +140,7 @@ export function snapshot(p: Project, token: string, showPrice: boolean): { proje
   return { project, images: [...images] };
 }
 
-export type ShareOptions = { showPrice?: boolean; firm?: string; message?: string; lang?: string; phone?: string; email?: string; address?: string; logo?: string };
+export type ShareOptions = { showPrice?: boolean; showPieces?: boolean; firm?: string; message?: string; lang?: string; phone?: string; email?: string; address?: string; logo?: string };
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : undefined);
 
@@ -164,6 +168,7 @@ async function writeShare(token: string, prefix: string, accountId: string | nul
     project: copy,
     images,
     showPrice,
+    showPieces: o.showPieces ?? old?.showPieces ?? true,
     firm: String(o.firm ?? old?.firm ?? "").trim().slice(0, LIMITS.firm),
     message: String(o.message ?? old?.message ?? "").trim().slice(0, LIMITS.message),
     contact: {
@@ -238,6 +243,7 @@ export function publicShare(s: Share): PublicShare {
       vat: priced.vat,
       total: priced.total,
     },
+    showPieces: s.showPieces ?? true,
     currency: priced ? pricing.currency : "",
     waste: priced ? pricing.waste : 0,
   };
@@ -248,6 +254,7 @@ export const shareSummary = (s: Share, url: string) => ({
   url,
   status: s.status,
   showPrice: s.showPrice,
+  showPieces: s.showPieces ?? true,
   firm: s.firm,
   message: s.message,
   lang: s.lang ?? "en",

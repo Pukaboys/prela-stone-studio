@@ -112,7 +112,7 @@ export default function SharePage() {
       </div>
     );
 
-  const { project, quote, currency, waste, answer, status } = share;
+  const { project, quote, currency, waste, answer, status, showPieces } = share;
   const contact = [share.contact.phone, share.contact.email].filter(Boolean);
   return (
     <div className="site share-page">
@@ -146,32 +146,36 @@ export default function SharePage() {
 
         <div className="share-columns">
           <section className="share-card">
-            <h2>{t("Pieces")}</h2>
-            <table className="share-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>{t("Piece")}</th>
-                  <th>{t("Size (mm)")}</th>
-                  <th>{t("Area")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {slabs.flatMap((s) =>
-                  s.pieces.map((c) => (
-                    <tr key={c.piece.id} className={c.piece.id === selected ? "on" : ""} onClick={() => setSelected(c.piece.id)}>
-                      <td>{c.number}</td>
-                      <td>
-                        {c.piece.name}
-                        {c.openings.length > 0 && <small>{t("Openings: {n}", { n: c.openings.length })}</small>}
-                      </td>
-                      <td>{c.size}</td>
-                      <td>{c.areaM2.toFixed(2)} m²</td>
+            {showPieces && (
+              <>
+                <h2>{t("Pieces")}</h2>
+                <table className="share-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>{t("Piece")}</th>
+                      <th>{t("Size (mm)")}</th>
+                      <th>{t("Area")}</th>
                     </tr>
-                  )),
+                  </thead>
+                  <tbody>
+                    {slabs.flatMap((s) =>
+                      s.pieces.map((c) => (
+                        <tr key={c.piece.id} className={c.piece.id === selected ? "on" : ""} onClick={() => setSelected(c.piece.id)}>
+                          <td>{c.number}</td>
+                          <td>
+                            {c.piece.name}
+                            {c.openings.length > 0 && <small>{t("Openings: {n}", { n: c.openings.length })}</small>}
+                          </td>
+                          <td>{c.size}</td>
+                          <td>{c.areaM2.toFixed(2)} m²</td>
+                        </tr>
+                      )),
                 )}
               </tbody>
             </table>
+            </>
+            )}
             <p className="share-note">
               {t("Stone: {slabs}.", { slabs: project.slabs.map((s) => `${s.name} (${s.thickness} mm)`).join(", ") })}{" "}
               {t("The 3D view uses photos of the actual slabs; colours on screen may differ slightly from the stone.")}

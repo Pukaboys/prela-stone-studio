@@ -48,6 +48,7 @@ export default function SharePanel({
   const [company, setCompany] = useState<Company>(EMPTY_COMPANY);
   const [message, setMessage] = useState("");
   const [showPrice, setShowPrice] = useState(true);
+  const [showPieces, setShowPieces] = useState(true);
   const [lang, setCustomerLang] = useState<Lang | null>(null);
   const [copied, setCopied] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -68,6 +69,7 @@ export default function SharePanel({
         if (s) {
           setMessage(s.message);
           setShowPrice(s.showPrice);
+          setShowPieces(s.showPieces);
           if (isLang(s.lang)) setCustomerLang(s.lang);
         }
       })
@@ -109,6 +111,7 @@ export default function SharePanel({
           logo: company.logo,
           message,
           showPrice,
+          showPieces,
           lang: customerLang,
         }),
       });
@@ -212,10 +215,16 @@ export default function SharePanel({
                 ))}
               </select>
             </label>
-            <label className="share-check">
-              <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} />
-              {t("Show the price from the quote")}
-            </label>
+            <div className="share-checks">
+              <label className="share-check">
+                <input type="checkbox" checked={showPieces} onChange={(e) => setShowPieces(e.target.checked)} />
+                {t("Show the pieces")}
+              </label>
+              <label className="share-check">
+                <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} />
+                {t("Show the price from the quote")}
+              </label>
+            </div>
           </div>
 
           <div className="share-actions">

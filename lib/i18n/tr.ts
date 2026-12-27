@@ -432,6 +432,7 @@ const dict: Record<string, string> = {
   "Message to the customer (optional)": "Müşteriye mesaj (isteğe bağlı)",
   "Here is the layout of your kitchen worktop…": "Mutfak tezgâhınızın planı burada…",
   "Customer's language": "Müşterinin dili",
+  "Show the pieces": "Parçaları göster",
   "Show the price from the quote": "Tekliften fiyatı göster",
   "Update link with the latest version": "Bağlantıyı son sürümle güncelle",
   "Create customer link": "Müşteri bağlantısı oluştur",

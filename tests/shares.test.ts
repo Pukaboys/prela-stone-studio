@@ -49,7 +49,7 @@ async function savedProject(cookie: string) {
   return { id, photo: url.split("=")[1] };
 }
 
-type Summary = { url: string; status: string; answers: { status: string; name: string }[] };
+type Summary = { url: string; status: string; answers: { status: string; name: string }[]; showPieces?: boolean };
 const tokenOf = (s: Summary) => new URL(s.url).searchParams.get("t")!;
 
 describe("customer approval links", () => {
@@ -98,6 +98,19 @@ describe("customer approval links", () => {
     expect(body.project.pricing).toBeUndefined();
     expect((await view.GET(req("api/share/view?t=" + "x".repeat(32)))).status).toBe(404);
     expect((await view.GET(req("api/share/view?t=../../accounts"))).status).toBe(404);
+  });
+
+  it("shows the piece list unless asked not to, and remembers the choice", async () => {
+    const cookie = await user("fab4b@example.com");
+    const { id } = await savedProject(cookie);
+    const first = (await (await share.POST(req("api/share", { cookie, body: { projectId: id } }))).json()) as { share: Summary };
+    expect(first.share.showPieces).toBe(true);
+    const { share: s } = (await (await share.POST(req("api/share", { cookie, body: { projectId: id, showPieces: false } }))).json()) as { share: Summary };
+    expect(s.showPieces).toBe(false);
+    const body = (await (await view.GET(req("api/share/view?t=" + tokenOf(s)))).json()) as { showPieces: boolean };
+    expect(body.showPieces).toBe(false);
+    const again = (await (await share.POST(req("api/share", { cookie, body: { projectId: id } }))).json()) as { share: Summary };
+    expect(again.share.showPieces).toBe(false);
   });
 
   it("records the customer's answer; sharing again asks again on the same link; approval is final", async () => {
