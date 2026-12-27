@@ -1080,5 +1080,8 @@ const dict: Record<string, string> = {
   "Page not found": "Faqja nuk u gjet",
   "This page does not exist, or it has moved.": "Kjo faqe nuk ekziston ose është zhvendosur.",
   "Go to the home page": "Shko te faqja kryesore",
+  "Invoice {number}": "Fatura {number}",
+  "Invoice (PDF)": "Fatura (PDF)",
+  "The invoice is not ready yet. Try again in a few minutes.": "Fatura nuk është ende gati. Provoni përsëri pas pak minutash.",
 };
 export default dict;

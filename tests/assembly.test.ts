@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { applyPiecePose, buildPieceGeometry } from "@/lib/piece-mesh";
-import { assemblyOverlaps, placeInAssembly } from "@/lib/assembly";
+import { assemblyGaps, assemblyOverlaps, placeInAssembly } from "@/lib/assembly";
+import type { Guide } from "@/lib/snap";
 import { defaultProject, demo, type Piece, type Project } from "@/lib/model";
 
 const base = demo().pieces[0];
@@ -95,5 +96,30 @@ describe("assembly magnet", () => {
 describe("the example kitchen", () => {
   it("has no overlapping pieces, mitred edge included", () => {
     expect(assemblyOverlaps(defaultProject()).map((x) => x.map((p) => p.name))).toEqual([]);
+  });
+});
+
+describe("45° joints", () => {
+  // A worktop mitred at the front, and a 320 mm front panel standing under it, mitred at the top.
+  const top = piece("a", { edges: { front: "below" }, az: 310 });
+  const panel = piece("b", { h: 320, rx: -90, edges: { front: "above" }, ay: 600, az: 0 });
+  it("pull together and close, also in height", () => {
+    const guides: Guide[] = [];
+    const to = placeInAssembly(project(top, panel), "b", { ax: 5, ay: 590, az: 0 }, { snap: 60, guides });
+    expect(placeInAssembly(project(top, panel), "b", { ax: 5, ay: 590 }, { snap: 60 }).az).toBeUndefined(); // 2D: height stays
+    expect(to).toEqual({ ax: 0, ay: 600, az: 10 });
+    expect(assemblyOverlaps(project(top, { ...panel, ...to }))).toHaveLength(0);
+    expect(guides[0].y).toEqual([330, 330]); // the sharp corner line
+  });
+  it("only within reach of the magnet", () => {
+    expect(placeInAssembly(project(top, panel), "b", { ax: 5, ay: 500 }, { snap: 60 }).az).toBeUndefined();
+  });
+});
+
+describe("assembly gaps", () => {
+  it("measures the space to the nearest piece and the floor", () => {
+    const gaps = assemblyGaps(project(piece("a", { az: 100 }), piece("b", { ax: 1200, az: 100 }), piece("c", { ay: 800, az: 100 }), piece("d", { ax: 1500, ay: 0, az: 100 })), "a");
+    expect(gaps.map((g) => g.mm).sort((x, y) => x - y)).toEqual([100, 200, 200]);
+    expect(gaps.find((g) => g.mm === 100)?.b).toEqual([500, 0, 300]); // down to the floor
   });
 });

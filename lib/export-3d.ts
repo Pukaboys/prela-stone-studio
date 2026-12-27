@@ -42,7 +42,6 @@ export async function exportAssembly(project: Project, format: ModelFormat): Pro
   root.scale.setScalar(0.001); // mm → m
   scene.add(root);
 
-  const edge = new THREE.MeshStandardMaterial({ name: "Stone edge", color: "#b8b7ae", roughness: 0.8 });
   const faces = new Map<string, InstanceType<typeof THREE.MeshStandardMaterial>>();
   for (const piece of project.pieces) {
     const slab = project.slabs.find((s) => s.id === piece.slab);
@@ -58,7 +57,7 @@ export async function exportAssembly(project: Project, format: ModelFormat): Pro
       faces.set(slab.id, top);
     }
     const geometry = buildPieceGeometry(THREE, piece, slab);
-    const mesh = new THREE.Mesh(geometry, format === "glb" ? [top, edge] : top);
+    const mesh = new THREE.Mesh(geometry, top);
     mesh.name = piece.name;
     applyPiecePose(THREE, mesh, piece);
     root.add(mesh);
@@ -87,7 +86,6 @@ export async function exportAssembly(project: Project, format: ModelFormat): Pro
     scene.traverse((o) => {
       if ((o as InstanceType<typeof THREE.Mesh>).isMesh) (o as InstanceType<typeof THREE.Mesh>).geometry.dispose();
     });
-    edge.dispose();
     faces.forEach((m) => m.dispose());
     textures.forEach((t) => t.dispose());
   }

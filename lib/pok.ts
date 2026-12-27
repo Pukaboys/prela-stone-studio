@@ -17,6 +17,7 @@
  * reference match our record. Applying a payment is idempotent.
  */
 import { applyPayment, getAccount, withAccountLock, type Account } from "@/lib/accounts";
+import { invoiceQuietly } from "@/lib/fature";
 import { planById, type PlanId } from "@/lib/plans";
 import { getSetting, getStore } from "@/lib/storage";
 
@@ -52,6 +53,8 @@ export async function pokEnabledFor(a: Pick<Account, "email"> | null) {
 }
 
 export class PokError extends Error {}
+/** Note on payments made with POK's staging (test cards): these never get a real fiscal invoice. */
+export const POK_TEST_NOTE = "Card payment (POK test)";
 
 // ------------------------------------------------------------------ API
 let token: { value: string; until: number; key: string } | null = null;
@@ -167,10 +170,12 @@ export async function settle(ref: string, accountId?: string): Promise<{ state: 
     if (!o || o.id !== fresh.sdkOrderId || !isPaidMatch(o, fresh)) return { state: "pending" as const };
     const account = await withAccountLock(fresh.accountId, async () => {
       const a = await getAccount(fresh.accountId);
-      return a ? applyPayment(a, `POK-${fresh.sdkOrderId}`, fresh.plan, fresh.amount.toFixed(2), "Card payment (POK)") : null;
+      return a ? applyPayment(a, `POK-${fresh.sdkOrderId}`, fresh.plan, fresh.amount.toFixed(2), c.live ? "Card payment (POK)" : POK_TEST_NOTE) : null;
     });
     if (!account) return { state: "unknown" as const };
     await writeRecord({ ...fresh, paidAt: new Date().toISOString() });
+    // Fiscal invoice for the sale (lib/fature.ts). A failure is retried later and never undoes the payment.
+    if (await invoiceQuietly(account.id, `POK-${fresh.sdkOrderId}`)) return { state: "paid" as const, account: (await getAccount(account.id)) ?? account };
     return { state: "paid" as const, account };
   });
 }

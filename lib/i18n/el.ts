@@ -1080,5 +1080,8 @@ const dict: Record<string, string> = {
   "Page not found": "Η σελίδα δεν βρέθηκε",
   "This page does not exist, or it has moved.": "Αυτή η σελίδα δεν υπάρχει ή έχει μετακινηθεί.",
   "Go to the home page": "Μετάβαση στην αρχική σελίδα",
+  "Invoice {number}": "Τιμολόγιο {number}",
+  "Invoice (PDF)": "Τιμολόγιο (PDF)",
+  "The invoice is not ready yet. Try again in a few minutes.": "Το τιμολόγιο δεν είναι ακόμη έτοιμο. Δοκιμάστε ξανά σε λίγα λεπτά.",
 };
 export default dict;

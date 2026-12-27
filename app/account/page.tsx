@@ -399,8 +399,14 @@ export default function AccountPage() {
                       <small>
                         {fmtDate(p.at)}
                         {p.note ? ` · ${p.note}` : ""}
+                        {p.invoice?.number ? ` · ${t("Invoice {number}", { number: p.invoice.number })}` : ""}
                       </small>
                     </span>
+                    {p.invoice?.id && (
+                      <a className="btn btn-ghost" href={"/api/account/invoice?order=" + encodeURIComponent(p.orderId)} target="_blank" rel="noreferrer">
+                        {t("Invoice (PDF)")}
+                      </a>
+                    )}
                   </li>
                 ))}
             </ul>

@@ -17,11 +17,12 @@ import { BROWSER_IDLE_DAYS, CURRENCY, MAX_BROWSERS, TRIAL_DAYS, TRIAL_DEVICES, p
 import { mailEnabled } from "@/lib/mail";
 import { getSetting, getStore } from "@/lib/storage";
 import { safeEqual } from "@/lib/http";
+import type { PaymentInvoice } from "@/lib/fature";
 
 export type Device = { id: string; name: string; activatedAt: string; lastSeen: string };
 /** A signed-in browser. */
 export type WebSession = { id: string; name: string; createdAt: string; lastSeen: string; /** Admin page session (lib/admin), never valid on the customer site. */ admin?: true; /** Admin two-step code entered. */ mfaAt?: string };
-export type Payment = { orderId: string; plan: PlanId; amount: string; currency: string; at: string; note?: string };
+export type Payment = { orderId: string; plan: PlanId; amount: string; currency: string; at: string; note?: string; /** Fiscal invoice from fature.al (card payments, lib/fature.ts). */ invoice?: PaymentInvoice };
 export type Account = {
   id: string;
   email: string;

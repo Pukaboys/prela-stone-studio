@@ -154,6 +154,7 @@ body {
 .assembly-view-toggle{display:flex;gap:3px}.assembly-view-toggle button{padding:4px 9px;font-size:12px}.assembly-view-toggle button[aria-pressed=true]{background:#45524b;color:#daf6af;border-color:#6b8256}
 .assembly-3d{position:relative;height:420px;background:#151b1f}.assembly-3d-field{width:100%;height:100%}.assembly-3d-field canvas{display:block;touch-action:none}.assembly-3d-reset{position:absolute;bottom:12px;right:12px;font-size:12px;padding:6px 10px}.assembly-3d-message{position:absolute;top:35%;left:10%;right:10%;text-align:center;color:#dbe6d0;pointer-events:none}
 .assembly .assembly-3d{height:65vh}
+.assembly-3d-field{position:relative;overflow:hidden}.assembly-3d-gaps{position:absolute;inset:0;pointer-events:none}.assembly-3d-gaps span{position:absolute;left:0;top:0;padding:2px 6px;border-radius:4px;background:#151b1fe6;border:1px solid #ffd166;color:#ffd166;font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
 @media(max-width:600px){.assembly-3d{height:300px}.assembly .assembly-3d{height:55vh}}
 @media print{.assembly-3d,.assembly-view-toggle{display:none!important}.assembly-2d[hidden]{display:block!important}}
 

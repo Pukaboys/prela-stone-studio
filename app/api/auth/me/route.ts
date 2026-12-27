@@ -1,5 +1,6 @@
 import { currentSession, ownerStatus, publicAccount } from "@/lib/accounts";
 import { siteUrl } from "@/lib/emails";
+import { invoicesSoon } from "@/lib/fature";
 import { ok } from "@/lib/http";
 import { mailEnabled } from "@/lib/mail";
 import { remindersSoon } from "@/lib/reminders";
@@ -11,6 +12,8 @@ export async function GET(req: Request) {
   if (isDesktop()) return ok({ desktop: true, account: null });
   // Site traffic keeps the reminder emails going (at most one run per hour).
   remindersSoon(await siteUrl());
+  // …and retries fiscal invoices fature.al could not issue at payment time (every 15 minutes at most).
+  invoicesSoon();
   const s = await currentSession(req);
   return ok({
     desktop: false,

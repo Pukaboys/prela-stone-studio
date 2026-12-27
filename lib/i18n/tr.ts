@@ -1080,5 +1080,8 @@ const dict: Record<string, string> = {
   "Page not found": "Sayfa bulunamadı",
   "This page does not exist, or it has moved.": "Bu sayfa mevcut değil veya taşındı.",
   "Go to the home page": "Ana sayfaya git",
+  "Invoice {number}": "Fatura {number}",
+  "Invoice (PDF)": "Fatura (PDF)",
+  "The invoice is not ready yet. Try again in a few minutes.": "Fatura henüz hazır değil. Birkaç dakika sonra tekrar deneyin.",
 };
 export default dict;

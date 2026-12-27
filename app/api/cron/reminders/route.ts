@@ -1,4 +1,5 @@
 import { siteUrl } from "@/lib/emails";
+import { retryMissingInvoices } from "@/lib/fature";
 import { err, ok, safeEqual } from "@/lib/http";
 import { sendDueReminders } from "@/lib/reminders";
 import { getSetting } from "@/lib/storage";
@@ -13,5 +14,6 @@ export async function GET(req: Request) {
   const auth = req.headers.get("authorization") ?? "";
   const key = auth.startsWith("Bearer ") ? auth.slice(7).trim() : (new URL(req.url).searchParams.get("key") ?? "");
   if (!secret || secret.length < 16 || !safeEqual(key, secret)) return err(404, "Not found.");
-  return ok({ sent: await sendDueReminders(await siteUrl()) });
+  const invoices = await retryMissingInvoices().catch((e) => (console.error("[fature]", e), 0));
+  return ok({ sent: await sendDueReminders(await siteUrl()), invoices });
 }

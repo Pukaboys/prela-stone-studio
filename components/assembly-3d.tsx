@@ -3,9 +3,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NO_SLAB, type Project, type Piece } from "@/lib/model";
 import { buildPieceGeometry, applyPiecePose } from "@/lib/piece-mesh";
+import { assemblyGaps } from "@/lib/assembly";
 
 import type { Guide } from "@/lib/snap";
 import { msg, useT, type T } from "@/lib/i18n";
+
+/** Outline of pieces that are not selected: a faint dark line. */
+const EDGE_LINE = "#1d2224";
 type Props = {
   project: Project;
   selected: string;
@@ -159,9 +163,12 @@ export default function Assembly3D({
           roughness: 0.55,
           metalness: 0,
         });
+        // Walls show the same stone, a touch darker, like a sawn edge.
         const edge = new THREE.MeshStandardMaterial({
-          color: "#b8b7ae",
-          roughness: 0.8,
+          map: bySlab.get(slab.id) ?? null,
+          color: slab.id ? "#d4d4d4" : "#8a9294",
+          roughness: 0.7,
+          metalness: 0,
         });
         materials.push(top, edge);
         const mesh = new THREE.Mesh(geometry, [top, edge]);
@@ -171,7 +178,9 @@ export default function Assembly3D({
         group.add(mesh);
         const outlineGeometry = new THREE.EdgesGeometry(geometry);
         const outlineMaterial = new THREE.LineBasicMaterial({
-          color: piece.id === selected ? piece.color : "#767d7e",
+          color: piece.id === selected ? piece.color : EDGE_LINE,
+          transparent: true,
+          opacity: piece.id === selected ? 1 : 0.35,
         });
         geometries.push(outlineGeometry);
         materials.push(outlineMaterial);
@@ -188,6 +197,20 @@ export default function Assembly3D({
       guideLines.frustumCulled = false;
       guideLines.visible = false;
       scene.add(guideLines);
+      // While a piece is held: the space to its neighbours, with labels in mm.
+      const gapMaterial = new THREE.LineBasicMaterial({ color: "#ffd166", depthTest: false });
+      materials.push(gapMaterial);
+      const gapLines = new THREE.LineSegments(new THREE.BufferGeometry(), gapMaterial);
+      gapLines.renderOrder = 11;
+      gapLines.frustumCulled = false;
+      gapLines.visible = false;
+      scene.add(gapLines);
+      const gapLabels = document.createElement("div");
+      gapLabels.className = "assembly-3d-gaps";
+      gapLabels.setAttribute("aria-hidden", "true");
+      container.appendChild(gapLabels);
+      let gapSpots: { at: InstanceType<typeof THREE.Vector3>; el: HTMLElement }[] = [];
+      let dragging = "";
       const applyPose = (object: InstanceType<typeof THREE.Object3D>, piece: Piece) =>
         applyPiecePose(THREE, object, piece);
       sync.current = () => {
@@ -200,11 +223,10 @@ export default function Assembly3D({
           const outline = object.children[0] as InstanceType<
             typeof THREE.LineSegments
           >;
-          (
-            outline.material as InstanceType<typeof THREE.LineBasicMaterial>
-          ).color.set(
-            piece.id === latest.current.selected ? piece.color : "#767d7e",
-          );
+          const lineMaterial = outline.material as InstanceType<typeof THREE.LineBasicMaterial>;
+          const isSelected = piece.id === latest.current.selected;
+          lineMaterial.color.set(isSelected ? piece.color : EDGE_LINE);
+          lineMaterial.opacity = isSelected ? 1 : 0.35;
         }
         const lines = latest.current.guides ?? [];
         const held = group.children.find((o) => o.userData.pieceId === latest.current.selected);
@@ -214,9 +236,22 @@ export default function Assembly3D({
           const y = new THREE.Box3().setFromObject(held).max.y + 1;
           guideLines.geometry.dispose();
           guideLines.geometry = new THREE.BufferGeometry().setFromPoints(
-            lines.flatMap((l) => [new THREE.Vector3(l.a.x, y, l.a.y), new THREE.Vector3(l.b.x, y, l.b.y)]),
+            lines.flatMap((l) => [new THREE.Vector3(l.a.x, l.y?.[0] ?? y, l.a.y), new THREE.Vector3(l.b.x, l.y?.[1] ?? y, l.b.y)]),
           );
         }
+        const gaps = dragging ? assemblyGaps(latest.current.project, dragging) : [];
+        gapLines.visible = gaps.length > 0;
+        gapLines.geometry.dispose();
+        gapLines.geometry = new THREE.BufferGeometry().setFromPoints(
+          gaps.flatMap((g) => [new THREE.Vector3(...g.a), new THREE.Vector3(...g.b)]),
+        );
+        gapLabels.replaceChildren();
+        gapSpots = gaps.map((g) => {
+          const el = document.createElement("span");
+          el.textContent = `${Math.round(g.mm)} mm`;
+          gapLabels.appendChild(el);
+          return { at: new THREE.Vector3((g.a[0] + g.b[0]) / 2, (g.a[1] + g.b[1]) / 2, (g.a[2] + g.b[2]) / 2), el };
+        });
       };
       sync.current();
       const bounds = new THREE.Box3().setFromObject(group);
@@ -337,6 +372,7 @@ export default function Assembly3D({
           recorded: false,
         };
         controls.enabled = false;
+        dragging = hit.object.userData.pieceId;
         renderer.domElement.setPointerCapture(event.pointerId);
         renderer.domElement.style.cursor = "grabbing";
         renderer.domElement.focus();
@@ -375,40 +411,46 @@ export default function Assembly3D({
         const mmPerPixel = (2 * camera.position.distanceTo(intersection) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, container.clientHeight);
         if (drag.mode === "height") {
           const lifted = Math.max(0, Math.min(50000, Math.round((drag.az + intersection.y - drag.origin.y) / 5) * 5));
-          const az = latest.current.settle(drag.mesh.userData.pieceId, { az: lifted }, !event.altKey, mmPerPixel).az ?? lifted;
-          if (az === drag.mesh.position.y) return;
+          const to = latest.current.settle(drag.mesh.userData.pieceId, { az: lifted }, !event.altKey, mmPerPixel);
+          // A 45° joint may also pull the piece sideways.
+          const az = to.az ?? lifted, ax = to.ax ?? drag.mesh.position.x, ay = to.ay ?? drag.mesh.position.z;
+          if (az === drag.mesh.position.y && ax === drag.mesh.position.x && ay === drag.mesh.position.z) return;
           if (!drag.recorded) {
             latest.current.onMoveStart();
             drag.recorded = true;
           }
-          drag.mesh.position.y = az;
-          latest.current.onTransform(drag.mesh.userData.pieceId, { az });
+          drag.mesh.position.set(ax, az, ay);
+          latest.current.onTransform(drag.mesh.userData.pieceId, "ax" in to ? { ax, ay, az } : { az });
           event.preventDefault();
           event.stopImmediatePropagation();
           return;
         }
         const to = latest.current.settle(
           drag.mesh.userData.pieceId,
-          { ax: Math.round(drag.ax + intersection.x - drag.origin.x), ay: Math.round(drag.ay + intersection.z - drag.origin.z) },
+          // The height it was picked up at: a 45° joint may lift it, and it comes back down when pulled away.
+          { ax: Math.round(drag.ax + intersection.x - drag.origin.x), ay: Math.round(drag.ay + intersection.z - drag.origin.z), az: drag.az },
           !event.altKey,
           mmPerPixel,
         );
         if (event.altKey) latest.current.onMoveEnd?.();
-        const ax = to.ax ?? drag.ax, ay = to.ay ?? drag.ay;
-        if (ax === drag.mesh.position.x && ay === drag.mesh.position.z) return;
+        const ax = to.ax ?? drag.ax, ay = to.ay ?? drag.ay, az = to.az ?? drag.az;
+        if (ax === drag.mesh.position.x && ay === drag.mesh.position.z && az === drag.mesh.position.y) return;
         if (!drag.recorded) {
           latest.current.onMoveStart();
           drag.recorded = true;
         }
-        drag.mesh.position.x = ax;
-        drag.mesh.position.z = ay;
-        latest.current.onMove(drag.mesh.userData.pieceId, ax, ay);
+        drag.mesh.position.set(ax, az, ay);
+        if (az === (latest.current.project.pieces.find((p) => p.id === drag!.mesh.userData.pieceId)?.az ?? 0))
+          latest.current.onMove(drag.mesh.userData.pieceId, ax, ay);
+        else latest.current.onTransform(drag.mesh.userData.pieceId, { ax, ay, az });
         event.preventDefault();
         event.stopImmediatePropagation();
       };
       const finish = (event: PointerEvent) => {
         if (drag && event.pointerId === drag.pointerId) {
           drag = null;
+          dragging = "";
+          sync.current();
           latest.current.onMoveEnd?.();
           controls.enabled = true;
           renderer.domElement.style.cursor = "";
@@ -470,9 +512,15 @@ export default function Assembly3D({
       renderer.domElement.addEventListener("pointercancel", finish, true);
       renderer.domElement.addEventListener("lostpointercapture", finish, true);
       renderer.domElement.addEventListener("keydown", keys);
+      const onScreen = new THREE.Vector3();
       renderer.setAnimationLoop(() => {
         controls.update();
         renderer.render(scene, camera);
+        for (const { at, el } of gapSpots) {
+          onScreen.copy(at).project(camera);
+          el.hidden = onScreen.z > 1;
+          el.style.transform = `translate(${((onScreen.x + 1) / 2) * container.clientWidth}px, ${((1 - onScreen.y) / 2) * container.clientHeight}px) translate(-50%, -50%)`;
+        }
       });
       cleanup = () => {
         pose.current = {
@@ -499,6 +547,7 @@ export default function Assembly3D({
         for (const t of textures) t.dispose();
         renderer.dispose();
         renderer.domElement.remove();
+        gapLabels.remove();
       };
     }
     init().catch(() => {

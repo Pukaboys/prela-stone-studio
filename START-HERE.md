@@ -74,6 +74,18 @@ shows as "Card payment (POK)" on the customer and in the activity log.
 Start with POK_ENV unset (staging, test cards) and set POK_ENV=production
 when POK approves you.
 
+Fiscal invoices with fature.al (lib/fature.ts): off until FATURE_API_TOKEN is
+set. Then every POK card payment gets a fiscal invoice from your fature.al
+account right after POK confirms it: a cash sale paid by CARD, one line for
+the plan, the price paid (no VAT by default: FATURE_VAT=0 for a small business), in EUR
+at the Bank of Albania rate. The token's fature.al user needs a cash register
+(TCR). The customer opens the PDF from My account; the admin page shows the
+invoice number under Payments. If fature.al is down, the payment still goes
+through and the invoice is tried again (site traffic, every 15 minutes, for
+48 hours; also from /api/cron/reminders) with the same internalId, so it is
+never issued twice. Start with FATURE_ENV unset (demo.fature.al) and set
+FATURE_ENV=live once a demo invoice looks right.
+
 - Online studio (/studio): needs a signed-in account with an active licence.
   Each account only sees its own projects. One account can be signed in on
   at most 2 browsers at a time (MAX_BROWSERS in lib/plans.ts); a third
@@ -117,6 +129,11 @@ Environment variables on the host (Hostinger: website → Environment variables)
 | POK_KEY_ID, POK_KEY_SECRET | Card payments: the API key from the POK merchant dashboard. Keep the secret private |
 | POK_MERCHANT_ID | Card payments: your POK merchant id |
 | POK_ENV | `production` for real payments; anything else (or unset) uses POK's staging (test) system |
+| FATURE_API_TOKEN | Fiscal invoices for card payments: API token of your fature.al user with a cash register (fature.al → Konfigurime → API Tokens). Keep it private |
+| FATURE_CLIENT_ID, FATURE_CLIENT_SECRET | The app keys fature.al gave Jeo Stone Studio (`ft_id_…`, `ft_sk_…`). Keep the secret private |
+| FATURE_ENV | `live` for real fiscal invoices; anything else (or unset) uses demo.fature.al |
+| FATURE_VAT | Optional, default `0` (small business, not registered for VAT). Once registered: the VAT % included in the plan prices (20, 10 or 6) |
+| FATURE_VAT_EXEMPT | Leave unset for a small business. Only for a VAT-registered business selling VAT-exempt: fature.al's exemption type, e.g. `TYPE_1` |
 | PROXY_HOPS | Optional, default `1`: how many proxies of your host sit in front of the app. Rate limits use the visitor address those proxies add to X-Forwarded-For; addresses the visitor sends themselves are ignored. If every visitor shows the same IP in the admin activity log, raise it by one |
 
 The public half of the licence key is built into the app

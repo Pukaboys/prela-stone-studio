@@ -8,7 +8,7 @@
  * another one's notch or cut-out); tilted pieces as solids with their mitred
  * edges, so a 45° joint closes exactly.
  */
-import { edgeCutsOf, mitredFaces } from "@/lib/edges";
+import { edgeCutsOf, mitredFaces, segmentSides } from "@/lib/edges";
 import { pieceHoles, type Piece, type Project } from "@/lib/model";
 import { contacts, corner, edgesOf, magnet, type Guide, type Neighbour } from "@/lib/snap";
 import { edgeDistance, pieceOutline, pointInPolygon, type Pt } from "@/lib/shapes";
@@ -260,6 +260,101 @@ export function assemblyOverlaps(pr: Project): [Piece, Piece][] {
   return all.flatMap((a, i) => all.slice(i + 1).filter((c) => bodiesOverlap(a.b, c.b)).map((c): [Piece, Piece] => [a.p, c.p]));
 }
 
+// ------------------------------------------------------------------ 45° joints
+/** A 45° cut face: its sharp outer line (a → b) and the way it faces. */
+type Mitre = { a: V3; b: V3; n: V3 };
+const add3 = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mul3 = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
+const dot3 = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/** The 45° cut faces of a piece, turned, with its origin at 0, 0, 0. */
+export function mitresOf(p: Piece, thickness: number): Mitre[] {
+  const cuts = edgeCutsOf(p);
+  if (Object.values(cuts).every((c) => c === "straight")) return [];
+  const turn = rotation(p), outline = pieceOutline(p), seg = segmentSides(outline);
+  const { top, bottom } = mitredFaces(outline, cuts, thickness);
+  const out: Mitre[] = [];
+  seg.forEach((s, i) => {
+    const cut = cuts[s.side];
+    if (cut === "straight") return;
+    const j = (i + 1) % outline.length;
+    // Curves are many short segments: only real edges make a joint.
+    if (Math.hypot(outline[j].x - outline[i].x, outline[j].y - outline[i].y) < 25) return;
+    // "below": the top face is full size, the cut faces out and down; "above": out and up.
+    const [face, y, up] = cut === "below" ? [top, thickness, -1] : [bottom, 0, 1];
+    const n = unit(turn([-s.inward.x, up, -s.inward.y]));
+    if (n) out.push({ a: turn([face[i].x, y, face[i].y]), b: turn([face[j].x, y, face[j].y]), n });
+  });
+  return out;
+}
+
+/**
+ * The move (within `reach` mm) that closes a 45° joint: a cut face of the
+ * piece lies on a facing cut face of a neighbour, sharp lines together, and
+ * their ends in line when they are close.
+ */
+export function closeMitre(mine: Mitre[], at: V3, theirs: { mitres: Mitre[]; at: V3 }[], reach: number) {
+  let best: { move: V3; far: number; line: [V3, V3] } | null = null;
+  for (const m of mine) {
+    const a = add3(m.a, at), b = add3(m.b, at), len = Math.hypot(...sub(b, a));
+    if (len < 1e-6) continue;
+    const t = mul3(sub(b, a), 1 / len);
+    for (const o of theirs)
+      for (const f of o.mitres) {
+        if (dot3(m.n, f.n) > -0.995) continue;
+        const fa = add3(f.a, o.at), fb = add3(f.b, o.at);
+        if (Math.abs(dot3(t, unit(sub(fb, fa)) ?? [0, 0, 0])) < 0.995) continue;
+        const d = sub(fa, a), across = sub(d, mul3(t, dot3(d, t))), far = Math.hypot(...across);
+        if (far > reach || (best && far >= best.far)) continue;
+        // Along the line: the closest pair of ends, when close enough.
+        const ends = [fa, fb].flatMap((e) => [a, b].map((s) => dot3(sub(e, s), t)));
+        const slide = ends.reduce((x, y) => (Math.abs(y) < Math.abs(x) ? y : x));
+        const along = Math.abs(slide) <= reach ? slide : 0;
+        // The faces must meet somewhere along the line.
+        const [f0, f1] = [dot3(sub(fa, a), t), dot3(sub(fb, a), t)].sort((x, y) => x - y);
+        if (Math.min(len + along, f1) - Math.max(along, f0) < 1) continue;
+        const move = add3(across, mul3(t, along));
+        best = { move, far, line: [add3(a, move), add3(b, move)] };
+      }
+  }
+  return best;
+}
+
+// ------------------------------------------------------------------ distances
+/** Free space from a piece to the nearest piece (or the floor) in one direction. */
+export type Gap = { a: V3; b: V3; mm: number };
+/** Gaps further than this (mm) are not shown. */
+const GAP_FAR = 5000;
+
+/** Space left, right, in front, behind and below a piece, to its nearest neighbours. */
+export function assemblyGaps(pr: Project, id: string): Gap[] {
+  const piece = pr.pieces.find((p) => p.id === id);
+  if (!piece) return [];
+  const M = boxOf(place(pr, piece));
+  const boxes = pr.pieces.filter((p) => p.id !== id).map((p) => boxOf(place(pr, p)));
+  const overlap = (B: Box, k: number) => Math.min(M.max[k], B.max[k]) - Math.max(M.min[k], B.min[k]);
+  const out: Gap[] = [];
+  for (const k of [0, 2, 1] as const) {
+    const others = ([0, 1, 2] as const).filter((x) => x !== k);
+    for (const dir of k === 1 ? [-1] : [1, -1]) {
+      let near: { mm: number; B: Box } | null = null;
+      for (const B of boxes) {
+        if (others.some((x) => overlap(B, x) <= TOUCH)) continue;
+        const mm = dir > 0 ? B.min[k] - M.max[k] : M.min[k] - B.max[k];
+        if (mm > TOUCH && mm <= GAP_FAR && (!near || mm < near.mm)) near = { mm, B };
+      }
+      const mid = (x: number) => (near ? (Math.max(M.min[x], near.B.min[x]) + Math.min(M.max[x], near.B.max[x])) / 2 : (M.min[x] + M.max[x]) / 2);
+      const a: V3 = [mid(0), mid(1), mid(2)], b: V3 = [...a];
+      a[k] = dir > 0 ? M.max[k] : M.min[k];
+      if (near) b[k] = dir > 0 ? near.B.min[k] : near.B.max[k];
+      else if (k === 1 && M.min[1] > TOUCH) b[1] = 0; // height above the floor
+      else continue;
+      out.push({ a, b, mm: tidy(Math.abs(a[k] - b[k])) });
+    }
+  }
+  return out;
+}
+
 export type MoveOptions = {
   /** Magnet strength (mm); 0 = no snapping, only no overlap. */
   snap?: number;
@@ -298,7 +393,22 @@ export function placeInAssembly(pr: Project, id: string, to: Partial<Piece>, o: 
     return best;
   };
 
-  if ("az" in to) {
+  // A 45° cut face near a facing one: close the joint, also in height.
+  const mitres = snap ? mitresOf(piece, thicknessOf(pr, piece)) : [];
+  if (mitres.length) {
+    const theirs = pr.pieces.filter((p) => p.id !== id).map((p) => ({ mitres: mitresOf(p, thicknessOf(pr, p)), at: [p.ax, p.az ?? 0, p.ay] as V3 }));
+    const at: V3 = [piece.ax, Math.max(0, piece.az ?? 0), piece.ay];
+    const joint = closeMitre(mitres, at, theirs, snap);
+    const to3 = joint && add3(at, joint.move);
+    // Callers that do not ask for the height (2D view) only get joints at the same height.
+    if (joint && to3 && to3[1] >= 0 && ("az" in to || Math.abs(joint.move[1]) < 0.5) && free(to3)) {
+      o.guides?.push({ a: { x: joint.line[0][0], y: joint.line[0][2] }, b: { x: joint.line[1][0], y: joint.line[1][2] }, y: [joint.line[0][1], joint.line[1][1]] });
+      return { ...to, ax: tidy(to3[0]), ay: tidy(to3[2]), az: tidy(to3[1]) };
+    }
+  }
+
+  // Only the height is moving.
+  if ("az" in to && !("ax" in to) && !("ay" in to)) {
     const x = piece.ax, z = piece.ay, want = Math.max(0, piece.az ?? 0);
     const near = boxes.filter((b) => gapTo(0, x, b) <= REACH && gapTo(2, z, b) <= REACH);
     const y = clamp(snap ? pull(want, [0, ...near.flatMap((b) => marks(1, b, true))]) : round(want), 0, ASSEMBLY_MAX);
@@ -308,7 +418,7 @@ export function placeInAssembly(pr: Project, id: string, to: Partial<Piece>, o: 
     return { ...to, az: tidy(found ?? before.az ?? 0) };
   }
 
-  const y = piece.az ?? 0;
+  const y = Math.max(0, piece.az ?? 0);
   const lo = ASSEMBLY_MIN, hi = ASSEMBLY_MAX;
   const x = clamp(piece.ax, lo, hi), z = clamp(piece.ay, lo, hi);
   const outline = (ax: number, az: number) => body.floor.map((q) => ({ x: q.x + ax, y: q.y + az }));
@@ -318,7 +428,7 @@ export function placeInAssembly(pr: Project, id: string, to: Partial<Piece>, o: 
   const around: Neighbour[] = floors.map((poly, i) => ({ poly, touch: level[i], align: true }));
   const result = (ax: number, az: number, guides: Guide[]): Partial<Piece> => {
     o.guides?.push(...guides);
-    return { ...to, ax: tidy(ax), ay: tidy(az) };
+    return "az" in to ? { ...to, ax: tidy(ax), ay: tidy(az), az: tidy(y) } : { ...to, ax: tidy(ax), ay: tidy(az) };
   };
   /** Magnet at this spot; directions it does not hold follow the grid. */
   const attract = (ax: number, az: number) => {
@@ -343,7 +453,7 @@ export function placeInAssembly(pr: Project, id: string, to: Partial<Piece>, o: 
   const near = [...sides].sort((a, b) => Math.abs(a.c) - Math.abs(b.c)).slice(0, 60);
   const corners = near.flatMap((a, i) => near.slice(i + 1).map((b) => corner(a, b)).filter((d) => !!d).map(spot)).filter((c) => !first || c.far < first.far);
   const best = usable(corners).find((c) => free([c.x, y, c.z])) ?? first;
-  if (!best) return { ...to, ax: before.ax, ay: before.ay };
+  if (!best) return "az" in to ? { ...to, ax: before.ax, ay: before.ay, az: before.az ?? 0 } : { ...to, ax: before.ax, ay: before.ay };
   // Slide along the edge to line up there too, when the magnet reaches.
   const s = snap ? attract(best.x, best.z) : null;
   if (s && Math.hypot(s.x - best.x, s.z - best.z) <= snap && inRange(s.x) && inRange(s.z) && free([s.x, y, s.z])) return result(s.x, s.z, s.guides);

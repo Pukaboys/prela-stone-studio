@@ -177,6 +177,24 @@ function Detail({ customer: c, onChanged, onActivity }: { customer: Customer; on
                 <span key={p.orderId} className="adm-block">
                   {fmtDate(p.at)} · {PLAN_LABEL[p.plan] ?? p.plan} · €{p.amount}
                   {p.note && ` · ${p.note}`}
+                  {p.orderId.startsWith("POK-") &&
+                    (p.invoice?.id ? (
+                      <>
+                        {` · Invoice ${p.invoice.number ?? p.invoice.internalId}`}
+                        {p.invoice.env === "sandbox" && " (demo)"}
+                        {!p.invoice.fic && " · waiting for NIVF"}
+                        {p.invoice.verifyUrl && (
+                          <>
+                            {" · "}
+                            <a href={p.invoice.verifyUrl} target="_blank" rel="noreferrer">
+                              check at tatime
+                            </a>
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <span className="status-bad"> · no fiscal invoice yet</span>
+                    ))}
                 </span>
               ))}
         </dd>

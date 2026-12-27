@@ -9,7 +9,7 @@
 import type { Pt } from "@/lib/shapes";
 
 /** A line shown while a piece is held by the magnet. */
-export type Guide = { a: Pt; b: Pt };
+export type Guide = { a: Pt; b: Pt; /** Heights of a and b in 3D (mm); else drawn on top of the piece. */ y?: [number, number] };
 export type Neighbour = {
   poly: Pt[];
   /** Pulls the piece against its edges. */

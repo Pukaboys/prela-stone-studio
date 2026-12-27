@@ -87,7 +87,7 @@ describe("POK card payments", () => {
     let a = (await accounts.findByEmail("buyer@example.com"))!;
     expect(a.licence.plan).toBe("yearly");
     expect(a.payments).toHaveLength(1);
-    expect(a.payments[0]).toMatchObject({ orderId: "POK-ord-1", amount: "199.00", note: "Card payment (POK)" });
+    expect(a.payments[0]).toMatchObject({ orderId: "POK-ord-1", amount: "199.00", note: "Card payment (POK test)" });
 
     // Coming back to the account page, or a repeated webhook, does not pay twice.
     expect(await state(await pay.POST(req("pay/pok", { json: { action: "check", ref }, cookie })))).toBe("paid");

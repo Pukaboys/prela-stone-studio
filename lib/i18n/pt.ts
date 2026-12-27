@@ -1080,5 +1080,8 @@ const dict: Record<string, string> = {
   "Page not found": "Página não encontrada",
   "This page does not exist, or it has moved.": "Esta página não existe ou foi movida.",
   "Go to the home page": "Ir para a página inicial",
+  "Invoice {number}": "Fatura {number}",
+  "Invoice (PDF)": "Fatura (PDF)",
+  "The invoice is not ready yet. Try again in a few minutes.": "A fatura ainda não está pronta. Tente de novo dentro de alguns minutos.",
 };
 export default dict;
