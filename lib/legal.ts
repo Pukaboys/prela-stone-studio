@@ -24,4 +24,4 @@ export const LEGAL = {
 
 export const LEGAL_VERSION = "2026-12-11";
 /** "11 December 2026": the date the pages show as "Last updated". */
-export const LEGAL_UPDATED = "11 December 2026";
+export const LEGAL_UPDATED = "30 December 2026";

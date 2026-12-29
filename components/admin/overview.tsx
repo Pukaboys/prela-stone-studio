@@ -1,7 +1,8 @@
 "use client";
-/** Admin overview: numbers, forgotten passwords, licences about to end, latest payments. */
+/** Admin overview: numbers, live website visitors, forgotten passwords, licences about to end, latest payments. */
 import { useState } from "react";
 import { PLAN_LABEL, fmtDate, fmtTime, type Customer } from "@/components/admin/api";
+import AdminRealtime from "@/components/admin/realtime";
 
 const DAY = 864e5;
 const euro = (n: number) => `€${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
@@ -37,6 +38,8 @@ export default function AdminOverview({ customers, onOpen }: { customers: Custom
           </div>
         ))}
       </dl>
+
+      <AdminRealtime />
 
       {forgot.length > 0 && (
         <section className="account-card">

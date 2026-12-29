@@ -112,10 +112,14 @@ html:has(.site) { scroll-behavior: smooth; }
 .site .footer-legal {display: inline-flex; flex-wrap: wrap; gap: 0.9em;}
 .site .footer-legal a {color: inherit; text-decoration: none;}
 .site .footer-legal a:hover, .site .footer-legal a:focus-visible {text-decoration: underline;}
+.site .footer-legal .link-button {font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer;}
+.site .footer-legal .link-button:hover, .site .footer-legal .link-button:focus-visible {text-decoration: underline;}
 .site .cookie-notice {position: fixed; z-index: 60; left: 16px; right: 16px; bottom: 16px; margin: 0 auto; max-width: 760px; display: flex; gap: 16px; align-items: center; padding: 14px 16px; border-radius: 14px; background: #1d2529; border: 1px solid var(--line); box-shadow: 0 12px 40px rgb(0 0 0 / 0.45); color: #c3cfcc; font-size: 0.9rem;}
 .site .cookie-notice p {margin: 0; flex: 1;}
 .site .cookie-notice a {color: var(--accent);}
 .site .cookie-notice .btn {flex: none; padding: 9px 20px;}
+.site .cookie-notice .cookie-actions {flex: none; display: flex; gap: 8px;}
+.site .cookie-notice .cookie-actions .btn {flex: 1;}
 @media (max-width: 560px) {.site .cookie-notice {flex-direction: column; align-items: stretch; text-align: left;}}
 .site .legal {padding: 56px 0 72px;}
 .site .legal h1 {font-size: clamp(2rem, 4vw, 2.6rem); margin: 6px 0 8px;}

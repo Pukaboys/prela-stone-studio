@@ -46,6 +46,24 @@
 .adm-lines { list-style: none; margin: 0; padding: 0; }
 .adm-lines li { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) auto; gap: 4px 16px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .adm-lines li:first-child { border-top: 0; }
+.adm-live-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
+.adm-live-head h2 { display: flex; align-items: center; gap: 10px; }
+.adm-live-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 rgb(190 230 120 / 0.6); animation: adm-pulse 2s infinite; }
+@keyframes adm-pulse { 70% { box-shadow: 0 0 0 8px rgb(190 230 120 / 0); } 100% { box-shadow: 0 0 0 0 rgb(190 230 120 / 0); } }
+@media (prefers-reduced-motion: reduce) { .adm-live-dot { animation: none; } }
+.adm-live-top { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: end; }
+.adm-live-top > div:first-child { display: grid; }
+.adm-live-count { font-size: 2.6rem; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.adm-live-bars { flex: 1 1 280px; height: 64px; display: flex; align-items: end; gap: 3px; }
+.adm-live-bars span { flex: 1; min-width: 3px; border-radius: 2px 2px 0 0; background: var(--accent); opacity: 0.85; }
+.adm-live-note { margin: 0; font-size: 0.85rem; }
+.adm-live-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 28px; }
+.adm-live-lists h3 { margin: 6px 0 6px; font-size: 0.95rem; color: var(--muted); font-weight: 600; }
+.adm-live-lists ul { list-style: none; margin: 0; padding: 0; }
+.adm-live-lists li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line); }
+.adm-live-lists li:first-child { border-top: 0; }
+.adm-live-lists li span { overflow-wrap: anywhere; }
+.adm-live-lists li b { font-variant-numeric: tabular-nums; }
 
 /* Customers */
 .adm-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
