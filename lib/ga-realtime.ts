@@ -3,7 +3,7 @@
  * (runRealtimeReport: the last 30 minutes). Server only.
  *
  * Settings (see START-HERE.md):
- *   GA_SERVICE_ACCOUNT  the JSON key file of a Google Cloud service account that has
+ *   GA_SERVICE_ACCOUNT  the JSON key file (or base64 of it) of a Google Cloud service account that has
  *                       Viewer access to the property. Off while unset.
  *   GA_PROPERTY_ID      optional; the jeostonestudio.com property by default.
  */
@@ -26,12 +26,14 @@ export type Realtime = {
 
 type Key = { client_email: string; private_key: string; token_uri?: string };
 
+/** The key file as JSON, or base64 of it (one line, safe in a systemd EnvironmentFile). */
 function readKey(raw: string): Key {
   let k: Partial<Key>;
   try {
-    k = JSON.parse(raw);
+    const text = raw.trim().startsWith("{") ? raw : new TextDecoder().decode(Uint8Array.from(atob(raw.trim()), (c) => c.charCodeAt(0)));
+    k = JSON.parse(text);
   } catch {
-    throw new Error("GA_SERVICE_ACCOUNT is not valid JSON: paste the whole key file.");
+    throw new Error("GA_SERVICE_ACCOUNT is not valid: use the whole key file, as JSON or base64.");
   }
   if (!k.client_email || !k.private_key) throw new Error("GA_SERVICE_ACCOUNT needs client_email and private_key.");
   return k as Key;

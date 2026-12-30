@@ -134,7 +134,7 @@ Environment variables on the host (Hostinger: website → Environment variables)
 | FATURE_ENV | `live` for real fiscal invoices; anything else (or unset) uses demo.fature.al |
 | FATURE_VAT | Optional, default `0` (small business, not registered for VAT). Once registered: the VAT % included in the plan prices (20, 10 or 6) |
 | FATURE_VAT_EXEMPT | Leave unset for a small business. Only for a VAT-registered business selling VAT-exempt: fature.al's exemption type, e.g. `TYPE_1` |
-| GA_SERVICE_ACCOUNT | Optional: the live "Website right now" card on the admin Overview. The whole JSON key file of a Google Cloud service account (Analytics Data API enabled) that is a Viewer on the Google Analytics property. Keep it private |
+| GA_SERVICE_ACCOUNT | Optional: the live "Website right now" card on the admin Overview. The whole JSON key file (or `base64 -w0` of it, safest in an env file) of a Google Cloud service account (Analytics Data API enabled) that is a Viewer on the Google Analytics property. Keep it private |
 | GA_PROPERTY_ID | Optional, default `571963250` (jeostonestudio.com). The Google Analytics property the live card reads |
 | NEXT_PUBLIC_GA_ID | Build time, optional: Google Analytics Measurement ID for the website, default `G-ZT83Q8GS5B`. Set it empty to build without analytics |
 | PROXY_HOPS | Optional, default `1`: how many proxies of your host sit in front of the app. Rate limits use the visitor address those proxies add to X-Forwarded-For; addresses the visitor sends themselves are ignored. If every visitor shows the same IP in the admin activity log, raise it by one |
