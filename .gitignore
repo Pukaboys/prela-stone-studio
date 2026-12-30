@@ -48,6 +48,10 @@ next-env.d.ts
 
 # desktop installers (electron-builder)
 /release/
+# code-signing settings and certificates (see electron-builder.env.example)
+/electron-builder.env
+*.pfx
+*.p12
 # sealed server and its hash (desktop/before-pack.cjs)
 /desktop/.pack/
 /desktop/app/server-integrity.json

@@ -59,6 +59,17 @@ win:
       arch: [x64]
   icon: icon.png
   artifactName: "Jeo Stone Studio Setup ${version}.${ext}"
+  # Code signing: set in electron-builder.env (see electron-builder.env.example).
+  # With CSC_LINK there, electron-builder signs the app and the installer.
+  # For Azure Trusted Signing instead, uncomment and fill in:
+  # azureSignOptions:
+  #   publisherName: "Jeo Stone Studio"   # exactly the CN of your certificate
+  #   endpoint: "https://weu.codesigning.azure.net"
+  #   codeSigningAccountName: "your-account"
+  #   certificateProfileName: "your-profile"
+
+# After building, say whether the installer is signed (desktop/check-signature.cjs).
+afterAllArtifactBuild: desktop/check-signature.cjs
 
 nsis:
   oneClick: false

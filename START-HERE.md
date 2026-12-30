@@ -50,9 +50,30 @@ Mac installers are built by GitHub: Actions → "Desktop installers" → Run
 workflow, then download them under Artifacts. Pushing a tag such as `v1.0.1`
 also attaches both installers to a GitHub Release.
 
-The installers are not code-signed yet. Windows shows "Windows protected your
-PC" (More info → Run anyway); macOS needs right-click → Open the first time.
 The app version is in `desktop/app/package.json`.
+
+### Signing the Windows installer
+
+An unsigned installer makes Windows show the blue "Windows protected your PC"
+screen to everyone who downloads it (they must click More info → Run anyway).
+Signing it removes that screen:
+
+1. Get a code-signing certificate: a .pfx file from Sectigo, SSL.com or
+   DigiCert, or an Azure Trusted Signing account. Keep the .pfx outside this
+   folder.
+2. Copy `electron-builder.env.example` to `electron-builder.env` and fill in
+   the path to the .pfx and its password (or the Azure settings). That file
+   is private (in .gitignore), never commit it.
+3. Run `pnpm desktop:win` as usual. At the end the build says whether the
+   installer is signed, with a large warning when it is not.
+4. Upload the new .exe on the admin page as usual.
+
+To check any installer: `node desktop/check-signature.cjs "release/Jeo Stone Studio Setup 1.2.3.exe"`.
+A newly signed installer can still show the warning for a while, until
+Windows has seen enough downloads of it.
+
+macOS needs right-click → Open the first time unless the Mac build is signed
+and notarized (see .github/workflows/desktop.yml).
 
 ## Selling: accounts, licences and payments
 
