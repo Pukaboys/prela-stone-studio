@@ -44,6 +44,7 @@ Commands:
 
     pnpm desktop        # build and open the desktop app (development)
     pnpm desktop:win    # Windows installer → release/Jeo Stone Studio Setup <version>.exe
+    pnpm desktop:store  # Microsoft Store package → release/Jeo Stone Studio <version>.appx
     pnpm desktop:mac    # macOS .dmg (must run on a Mac)
 
 Mac installers are built by GitHub: Actions → "Desktop installers" → Run
@@ -71,6 +72,29 @@ Signing it removes that screen:
 To check any installer: `node desktop/check-signature.cjs "release/Jeo Stone Studio Setup 1.2.3.exe"`.
 A newly signed installer can still show the warning for a while, until
 Windows has seen enough downloads of it.
+
+### Microsoft Store (free signing)
+
+Installs from the Microsoft Store show no warning: the Store signs the app
+with Microsoft's certificate. The site's .exe download is not affected.
+
+1. Create a free developer account (steps:
+   https://learn.microsoft.com/windows/apps/get-started/sign-up; personal
+   Microsoft account, ID check), then in Partner Center make a new
+   app and reserve the name "Jeo Stone Studio".
+2. Partner Center → the app → Product identity: copy Package/Identity/Name and
+   Package/Identity/Publisher into the `appx:` section of
+   `electron-builder.yml` (replacing the placeholders).
+3. `pnpm desktop:store` → `release/Jeo Stone Studio <version>.appx`. The build
+   warns while the identity values are still placeholders.
+4. Partner Center → new submission: upload the .appx under Packages, fill in
+   the Store listing (description, screenshots, privacy policy URL), and
+   submit. Review usually takes a few days. Each new version needs a higher
+   version number in `desktop/app/package.json` and a new submission.
+
+The Store version updates through the Store, so Help → Check for Updates is
+hidden there and the app does not look for new versions on the website.
+Projects and licences work the same as in the site version.
 
 macOS needs right-click → Open the first time unless the Mac build is signed
 and notarized (see .github/workflows/desktop.yml).

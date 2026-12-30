@@ -4,6 +4,7 @@
 // PC" screen (SmartScreen) to everyone who downloads it. This prints whether
 // each built .exe is signed, so an unsigned one is not uploaded by mistake.
 // Signing is set up in electron-builder.env (see electron-builder.env.example).
+// For a Microsoft Store package (.appx) it checks the Partner Center identity instead.
 //
 // Also runs on its own: node desktop/check-signature.cjs <installer.exe> ...
 "use strict";
@@ -55,10 +56,40 @@ function report(files) {
   return unsigned;
 }
 
+/**
+ * The Store package needs no signature of ours (the Store signs it), but it
+ * must carry the identity Partner Center gave the app, or the upload is refused.
+ */
+function reportStorePackage(files, appx = {}) {
+  const placeholder = /PartnerCenter\.|PARTNER-CENTER/;
+  const ready = appx.identityName && appx.publisher && !placeholder.test(appx.identityName + appx.publisher);
+  for (const file of files) {
+    if (ready) {
+      console.log(`  • ${path.basename(file)} is ready for the Microsoft Store (${appx.identityName}). The Store signs it.`);
+    } else {
+      console.warn(
+        [
+          "",
+          "  ****************************************************************",
+          `  ${path.basename(file)} still has placeholder Store identity values.`,
+          "  Partner Center will refuse it. Copy Package/Identity/Name and",
+          "  Package/Identity/Publisher from Partner Center → your app →",
+          "  Product identity into the appx: section of electron-builder.yml.",
+          "  ****************************************************************",
+          "",
+        ].join("\n"),
+      );
+    }
+  }
+}
+
 exports.default = async function checkSignature(buildResult) {
   if (process.platform !== "win32") return [];
-  const installers = buildResult.artifactPaths.filter((p) => p.toLowerCase().endsWith(".exe"));
+  const lower = (p) => p.toLowerCase();
+  const installers = buildResult.artifactPaths.filter((p) => lower(p).endsWith(".exe"));
+  const storePackages = buildResult.artifactPaths.filter((p) => /\.(appx|msix)$/.test(lower(p)));
   if (installers.length) report(installers);
+  if (storePackages.length) reportStorePackage(storePackages, buildResult.configuration?.appx ?? {});
   return [];
 };
 

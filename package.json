@@ -18,6 +18,7 @@
     "db:generate": "drizzle-kit generate",
     "desktop": "pnpm run build && node desktop/run.mjs",
     "desktop:win": "pnpm run build && electron-builder --win",
+    "desktop:store": "pnpm run build && electron-builder --win appx",
     "desktop:mac": "pnpm run build && electron-builder --mac"
   },
   "dependencies": {

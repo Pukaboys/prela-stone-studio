@@ -426,6 +426,11 @@ const LICENSE_SERVER = String(
   (!app.isPackaged && process.env.JEO_LICENSE_SERVER) || require("./package.json").licenseServer || "",
 ).replace(/\/+$/, "");
 
+// Installed from the Microsoft Store (MSIX): the Store updates the app itself
+// and does not allow it to send people elsewhere for new versions, so the
+// update check is off there.
+const STORE_INSTALL = process.windowsStore === true;
+
 /** Compare "1.2.3" style versions: >0 when a is newer than b. */
 function compareVersions(a, b) {
   const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
@@ -502,7 +507,7 @@ function buildMenu() {
       label: tr("Help"),
       role: "help",
       submenu: [
-        { label: tr("Check for Updates…"), click: () => checkForUpdates(true) },
+        ...(STORE_INSTALL ? [] : [{ label: tr("Check for Updates…"), click: () => checkForUpdates(true) }]),
         { label: tr("My Account (website)"), click: () => LICENSE_SERVER && openOutside(`${LICENSE_SERVER}/account`) },
         { type: "separator" },
         { label: tr("Version {v}", app.getVersion()), enabled: false },
@@ -580,8 +585,8 @@ app.whenReady().then(async () => {
     await followStudioLang();
     if (process.env.JEO_SMOKE_TEST === "1") return smokeTest();
     createWindow();
-    // Quietly look for a newer release a few seconds after start.
-    setTimeout(() => checkForUpdates(false), 5000);
+    // Quietly look for a newer release a few seconds after start (not in the Store version).
+    if (!STORE_INSTALL) setTimeout(() => checkForUpdates(false), 5000);
   } catch (error) {
     if (process.env.JEO_SMOKE_TEST === "1") {
       const line = "SMOKE-FAILED " + (error instanceof Error ? error.message : String(error));
