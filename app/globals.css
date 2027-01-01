@@ -595,6 +595,13 @@ kbd{font-family:var(--font-ui);font-size:11px;font-weight:600;min-width:22px;tex
 @media(max-width:1250px){.topproject .quiet,.brand small{display:none}.topproject{margin:0 14px}}
 /* Other languages need longer words in the top bar: keep the icons (their tooltip says what they do) and drop the extras sooner. */
 @media(max-width:1700px){html:not(:lang(en)) .help-link span{display:none}}
+/* Laptop widths: the project name, save status and "How it works" ran under Office / Sign out. */
+.topactions{flex:none}
+@media(max-width:1440px){.help-link span,.topactions .signout span,.topactions .account-link span{display:none}}
+/* Narrow windows: the save status shortens with "…" instead of running under the buttons (padding keeps the focus ring visible). */
+.topproject{overflow:hidden;padding:4px}
+.topproject .save-status{min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:1100px) and (min-width:951px){.topproject input{min-width:90px}.studio .brand>div{display:none}}
 @media(max-width:1500px){html:not(:lang(en)) :is(.brand small,.signout span,.account-link span){display:none}}
 @media(max-width:950px){.topbar{height:auto;min-height:62px;flex-wrap:wrap;padding-top:8px;padding-bottom:8px;gap:6px}.topproject{order:3;flex:1 1 100%;margin:0}.topproject input{flex:1 1 auto;max-width:none}}
 

@@ -1,5 +1,7 @@
 /** French texts of the website, the Office, the studio, the customer page and the quote. Key: the English text. */
 const dict: Record<string, string> = {
+  "Restore": "Restaurer",
+  "Discard": "Abandonner",
   "Your fabricator has just updated this project. Please check the new version and answer again.": "Votre marbrier vient de modifier ce projet. Vérifiez la nouvelle version et répondez à nouveau.",
   "Its pieces ({n}) are kept and go onto the next slab you add.": "Ses pièces ({n}) sont conservées et iront sur la prochaine tranche que vous ajouterez.",
   "No slab yet. Upload a photo of your slab, or take one from the stock.": "Aucune tranche pour l'instant. Importez une photo de votre tranche ou prenez-en une dans le stock.",

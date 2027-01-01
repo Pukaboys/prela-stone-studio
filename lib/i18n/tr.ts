@@ -1,5 +1,7 @@
 /** Turkish texts of the website, the Office, the studio, the customer page and the quote. Key: the English text. */
 const dict: Record<string, string> = {
+  "Restore": "Geri yükle",
+  "Discard": "Sil",
   "Your fabricator has just updated this project. Please check the new version and answer again.": "Mermer ustanız bu projeyi az önce güncelledi. Lütfen yeni sürüme bakıp yeniden yanıtlayın.",
   "Its pieces ({n}) are kept and go onto the next slab you add.": "Üzerindeki parçalar ({n}) korunur ve ekleyeceğiniz bir sonraki plakaya geçer.",
   "No slab yet. Upload a photo of your slab, or take one from the stock.": "Henüz plaka yok. Plakanızın fotoğrafını yükleyin veya stoktan bir plaka alın.",

@@ -116,6 +116,17 @@ export default function Studio() {
   return <StudioGate>{(user) => <StudioApp user={user} />}</StudioGate>;
 }
 
+/** A text that follows the language on screen, for messages made before it loaded. */
+function Tr({ text, vars }: { text: string; vars?: Record<string, string | number> }) {
+  return <>{useT()(text, vars)}</>;
+}
+/** "Hearth" → "Hearth copy" → "Hearth copy 2" (not "Hearth copy copy …"). */
+function copyName(name: string) {
+  const m = name.match(/^(.*) copy(?: (\d+))?$/);
+  const base = m ? m[1] : name,
+    suffix = m ? ` copy ${Number(m[2] ?? 1) + 1}` : " copy";
+  return base.slice(0, 60 - suffix.length) + suffix;
+}
 /** Autosave delay after the last change. */
 const AUTOSAVE_MS = 3000;
 const DRAFT = "jeo-studio-draft",
@@ -272,8 +283,14 @@ function StudioApp({ user }: { user: StudioUser }) {
       historyUpdate((x) => x + 1);
     }
   }
+  /** The server keeps at most 100 pieces per project: say so instead of a failing save later. */
+  function full(adding = 1) {
+    if (current.current.pieces.length + adding <= 100) return false;
+    toast.error(t("A project holds at most 100 pieces."));
+    return true;
+  }
   function addPiece() {
-    if (blocked(msg("Adding pieces"))) return;
+    if (blocked(msg("Adding pieces")) || full()) return;
     const id = crypto.randomUUID();
     changeWithNew((p) => {
       const spot = findFreeSpot(p, slab.id, prefs.pieceW, prefs.pieceH) ?? { x: p.margin, y: p.margin };
@@ -314,7 +331,7 @@ function StudioApp({ user }: { user: StudioUser }) {
     });
   }
   function duplicatePiece(source: Piece) {
-    if (blocked(msg("Adding pieces"))) return;
+    if (blocked(msg("Adding pieces")) || full()) return;
     const id = crypto.randomUUID();
     changeWithNew((p) => {
       const f = footprint(source);
@@ -329,7 +346,7 @@ function StudioApp({ user }: { user: StudioUser }) {
         {
           ...source,
           id,
-          name: (source.name + " copy").slice(0, 60),
+          name: copyName(source.name),
           x: spot.x,
           y: spot.y,
           ax: source.ax + 50,
@@ -367,7 +384,7 @@ function StudioApp({ user }: { user: StudioUser }) {
   /** Add each scanned shape as a free-form piece in the first free spot. */
   function addScannedPieces(shapes: ScannedShape[]) {
     if (blocked(msg("Adding pieces"))) return;
-    if (!shapes.length) return;
+    if (!shapes.length || full(shapes.length)) return;
     let firstId = "";
     change((p) => {
       let next = p;
@@ -705,8 +722,8 @@ function StudioApp({ user }: { user: StudioUser }) {
       setSid(targetId);
       setPhotoMode("corners");
       setDialog("photo");
-      toast.success(t("Photo uploaded. Check the slab corners, then confirm its dimensions."),
-      );
+      // The photo dialog opens now: keep the message clear of its buttons (bottom right).
+      toast.success(t("Photo uploaded. Check the slab corners, then confirm its dimensions."), { position: "top-center" });
     } catch (e) {
       toast.error(String(e));
     } finally {
@@ -748,7 +765,7 @@ function StudioApp({ user }: { user: StudioUser }) {
         ),
       }));
       setDialog("slab");
-      toast.success(t("Slab photo straightened and framed."));
+      toast.success(t("Slab photo straightened and framed."), { position: "top-center" });
     } catch (e) {
       toast.error(String(e));
     }
@@ -1086,11 +1103,13 @@ function StudioApp({ user }: { user: StudioUser }) {
     }
     if (draft && validProject(draft.project)) {
       const d = draft;
-      toast(t("Unsaved changes found"), {
-        description: t("“{name}” from {date} was not saved.", { name: d.project.name, date: new Date(d.at).toLocaleString(locale(lang)) }),
+      // Shown at start-up, before the chosen language may have loaded: these
+      // parts translate themselves once it has (a plain t() would stay English).
+      toast(<Tr text={msg("Unsaved changes found")} />, {
+        description: <Tr text={msg("“{name}” from {date} was not saved.")} vars={{ name: d.project.name, date: new Date(d.at).toLocaleString() }} />,
         duration: Infinity,
         action: {
-          label: "Restore",
+          label: <Tr text={msg("Restore")} />,
           onClick: () => {
             setPr({ ...d.project, id: d.project.id || crypto.randomUUID() });
             setSid(d.project.slabs[0]?.id ?? "");
@@ -1098,7 +1117,7 @@ function StudioApp({ user }: { user: StudioUser }) {
             setSaved("dirty");
           },
         },
-        cancel: { label: "Discard", onClick: () => clearDraft() },
+        cancel: { label: <Tr text={msg("Discard")} />, onClick: () => clearDraft() },
       });
       return;
     }

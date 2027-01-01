@@ -1,5 +1,7 @@
 /** Albanian texts of the website, the Office, the studio, the customer page and the quote. Key: the English text. */
 const dict: Record<string, string> = {
+  "Restore": "Rikthe",
+  "Discard": "Hidh",
   "Your fabricator has just updated this project. Please check the new version and answer again.": "Përpunuesi juaj sapo e përditësoi këtë projekt. Ju lutemi shikoni versionin e ri dhe përgjigjuni përsëri.",
   "Its pieces ({n}) are kept and go onto the next slab you add.": "Pjesët e saj ({n}) ruhen dhe vendosen në pllakën tjetër që shtoni.",
   "No slab yet. Upload a photo of your slab, or take one from the stock.": "Ende pa pllakë. Ngarkoni një foto të pllakës suaj ose merrni një nga stoku.",

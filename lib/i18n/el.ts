@@ -1,5 +1,7 @@
 /** Greek texts of the website, the Office, the studio, the customer page and the quote. Key: the English text. */
 const dict: Record<string, string> = {
+  "Restore": "Επαναφορά",
+  "Discard": "Απόρριψη",
   "Your fabricator has just updated this project. Please check the new version and answer again.": "Ο μαρμαράς σας μόλις ενημέρωσε αυτό το έργο. Δείτε τη νέα έκδοση και απαντήστε ξανά.",
   "Its pieces ({n}) are kept and go onto the next slab you add.": "Τα κομμάτια της ({n}) διατηρούνται και πηγαίνουν στην επόμενη πλάκα που θα προσθέσετε.",
   "No slab yet. Upload a photo of your slab, or take one from the stock.": "Δεν υπάρχει ακόμη πλάκα. Ανεβάστε φωτογραφία της πλάκας σας ή πάρτε μία από την αποθήκη.",
